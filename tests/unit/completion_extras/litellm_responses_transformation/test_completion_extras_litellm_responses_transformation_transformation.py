@@ -4624,6 +4624,25 @@ def test_reasoning_items_streaming_emitted_on_response_completed():
     assert ri["summary"][0]["text"] == summary_text
 
 
+@pytest.mark.parametrize("terminal_event", ["response.completed", "response.incomplete"])
+def test_chat_stream_emits_each_completed_reasoning_item_once(terminal_event: str) -> None:
+    from litellm.completion_extras.litellm_responses_transformation.transformation import (
+        OpenAiResponsesToChatCompletionStreamIterator,
+    )
+
+    parser: Final = OpenAiResponsesToChatCompletionStreamIterator(streaming_response=iter(()), sync_stream=True)
+    early: Final = {"type": "reasoning", "id": "rs_early", "summary": [], "encrypted_content": "ciphertext"}
+    late: Final = {**early, "id": "rs_late"}
+    done: Final = {"type": "response.output_item.done", "output_index": 0, "item": early}
+    choice: Final = parser.chunk_parser(done).choices[0]
+    assert choice.delta.reasoning_items == [early]
+    assert choice.finish_reason is None
+    assert not getattr(parser.chunk_parser(done).choices[0].delta, "reasoning_items", None)
+    terminal: Final = parser.chunk_parser({"type": terminal_event, "response": {"output": [early, late]}})
+    assert terminal.choices[0].delta.reasoning_items == [late]
+    assert terminal.choices[0].finish_reason is not None
+
+
 def test_reasoning_output_item_done_emits_signed_thinking_blocks_the_stream_keeps():
     """A chatgpt /v1/messages stream drops the reasoning item unless this delta carries thinking_blocks.
 

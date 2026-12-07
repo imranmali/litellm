@@ -2451,6 +2451,7 @@ class OpenAiResponsesToChatCompletionStreamIterator(BaseModelResponseIterator):
         self._first_message_item_done: bool = False
         self._message_phases: Mapping[int, Phase] = MappingProxyType({})
         self._reasoning_summary_streamed: bool = False
+        self._streamed_reasoning_ids: Final[set[str]] = set()  # mutable-ok: per-stream item delivery state
         self._summary_streamed_outputs: frozenset[int | None] = frozenset()
         self._tool_arguments_streamed_outputs: frozenset[int] = frozenset()
 
@@ -2494,6 +2495,7 @@ class OpenAiResponsesToChatCompletionStreamIterator(BaseModelResponseIterator):
         structured_output: bool = False,
         item_phase: Phase | None = None,
         reasoning_summary_streamed: bool = False,
+        streamed_reasoning_ids: set[str] | None = None,  # mutable-ok: per-stream item delivery state
     ) -> "ModelResponseStream":
         """
         Translate a Responses API streaming chunk to OpenAI chat completion streaming format.
@@ -2658,6 +2660,18 @@ class OpenAiResponsesToChatCompletionStreamIterator(BaseModelResponseIterator):
                         )
                     ]
                 )
+            elif reasoning_item := _reasoning_item_from_output_item(output_item):
+                item_id: Final = reasoning_item["id"]
+                if item_id and (streamed_reasoning_ids is None or item_id not in streamed_reasoning_ids):
+                    if streamed_reasoning_ids is not None:
+                        streamed_reasoning_ids.add(item_id)
+                    return ModelResponseStream(
+                        choices=[
+                            StreamingChoices(
+                                index=0, delta=Delta(reasoning_items=_as_chat_reasoning_items((reasoning_item,)))
+                            )
+                        ]
+                    )
             elif output_item.get("type") == "message":
                 # Message completion should NOT emit finish_reason
                 # This is the fix for issue #17246 - don't end stream prematurely
@@ -2731,7 +2745,11 @@ class OpenAiResponsesToChatCompletionStreamIterator(BaseModelResponseIterator):
             )
 
             terminal_reasoning_items_typed: Final = _as_chat_reasoning_items(
-                _reasoning_items_from_output_items(output_items)
+                tuple(
+                    item
+                    for item in _reasoning_items_from_output_items(output_items)
+                    if streamed_reasoning_ids is None or item["id"] not in streamed_reasoning_ids
+                )
             )
             output_payload: Final = cast(object, output_items)  # cast-ok: untyped
             tool_search_fields: Final = _tool_search_provider_fields(
@@ -2829,6 +2847,7 @@ class OpenAiResponsesToChatCompletionStreamIterator(BaseModelResponseIterator):
                 structured_output=self._structured_output,
                 item_phase=self._item_phase(event),
                 reasoning_summary_streamed=self._reasoning_summary_streamed,
+                streamed_reasoning_ids=self._streamed_reasoning_ids,
             )
         )
         if unstreamed_tool_arguments or _starts_streaming_tool_arguments(event):
