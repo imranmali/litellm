@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 import orjson
 import pytest
 import respx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import litellm
@@ -19,6 +19,7 @@ from litellm.proxy._types import (
     UserAPIKeyAuth,
 )
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
+from litellm.proxy.common_utils.http_parsing_utils import read_request_body
 from litellm.proxy.common_utils.user_api_key_cache import UserApiKeyCache
 from litellm.proxy.route_llm_request import ProxyMissingRequiredParamError
 from litellm.proxy.search_endpoints.endpoints import router, search
@@ -44,6 +45,31 @@ def _client(caller: UserAPIKeyAuth) -> TestClient:
     app.add_exception_handler(ProxyException, proxy_server.openai_exception_handler)
     app.dependency_overrides[user_api_key_auth] = lambda: caller
     return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.mark.parametrize(
+    ("path", "media_type", "payload"),
+    [
+        ("/v1/search", "application/x-www-form-urlencoded", b'{"query":"example"}'),
+        (
+            "/search/tool",
+            "multipart/form-data; boundary=form",
+            b'--form\r\nContent-Disposition: form-data; name="query"\r\n\r\nexample\r\n--form--\r\n',
+        ),
+    ],
+)
+def test_search_rejects_form_bodies_after_authentication(path: str, media_type: str, payload: bytes) -> None:
+    async def authenticate(request: Request) -> UserAPIKeyAuth:
+        await read_request_body(request)
+        return UserAPIKeyAuth()
+
+    app: Final = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[user_api_key_auth] = authenticate
+    response: Final = TestClient(app).post(path, content=payload, headers={"content-type": media_type})
+
+    assert response.status_code == 415
+    assert "application/json" in response.json()["detail"]
 
 
 def _team_key(key_search_tools: list[str]) -> UserAPIKeyAuth:

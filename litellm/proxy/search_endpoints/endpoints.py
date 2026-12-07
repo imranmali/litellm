@@ -11,6 +11,7 @@ from litellm._logging import verbose_proxy_logger
 from litellm.proxy._types import *
 from litellm.proxy.auth.user_api_key_auth import UserAPIKeyAuth, user_api_key_auth
 from litellm.proxy.common_request_processing import ProxyBaseLLMRequestProcessing
+from litellm.proxy.common_utils.http_parsing_utils import is_form_content_type
 from litellm.proxy.route_llm_request import ProxyMissingRequiredParamError
 
 router: Final = APIRouter()
@@ -114,6 +115,9 @@ async def search(
     }
     ```
     """
+    if is_form_content_type(request.headers.get("content-type", "")):
+        raise HTTPException(status_code=415, detail="Search requests require an application/json body.")
+
     from litellm.proxy.proxy_server import (
         general_settings,
         llm_router,
