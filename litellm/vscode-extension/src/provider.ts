@@ -15,6 +15,8 @@ const RECONFIGURE_HINT =
 
 const configurationProblem = (result: Exclude<GatewayConfigResult, { kind: "ok" | "unconfigured" }>): string => {
   switch (result.kind) {
+    case "invalid_auth_mode":
+      return "Select apiKey or cli for this LiteLLM provider in Manage Language Models.";
     case "missing_fields":
       return `LiteLLM provider is missing its ${result.fields.join(" and ")}. ${RECONFIGURE_HINT}`;
     case "invalid_url":
@@ -61,6 +63,7 @@ const toVscodePart = (part: ResponsePart): vscode.LanguageModelResponsePart => {
 const withAbortSignal = async <T>(token: vscode.CancellationToken, run: (signal: AbortSignal) => Promise<T>): Promise<T> => {
   const controller = new AbortController();
   const subscription = token.onCancellationRequested(() => controller.abort());
+  if (token.isCancellationRequested) controller.abort();
   try {
     return await run(controller.signal);
   } finally {

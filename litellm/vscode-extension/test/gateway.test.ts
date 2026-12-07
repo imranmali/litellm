@@ -203,3 +203,34 @@ describe("streamChatCompletion", () => {
     expect(gateway.requests).toHaveLength(1);
   });
 });
+
+describe("CLI authentication", () => {
+  it("reads a fresh gateway-bound credential for discovery and completion", async () => {
+    const gateway = await startGateway((request, response) => {
+      if (request.method === "GET") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: [] }));
+      } else {
+        sse(response, []);
+      }
+    });
+    const result = gatewayConfigFrom({ baseUrl: gateway.url + "/v1", authMode: "cli", apiKey: "unused" });
+    if (result.kind !== "ok") throw new Error(result.kind);
+    expect(result.config).toEqual({ baseUrl: gateway.url, authMode: "cli" });
+    const signal = new AbortController().signal;
+    const keys = ["discovery", "inference"];
+    const client = createGatewayClient(fetch, async (url, passedSignal) => {
+      expect(url).toBe(gateway.url);
+      expect(passedSignal).toBe(signal);
+      return keys.shift()!;
+    });
+    await client.listModelGroups(result.config, signal);
+    const completion = await client.streamChatCompletion(result.config, { model: "model", messages: [], stream: true }, signal);
+    for await (const _chunk of completion) { /* drain the response */ }
+    expect(gateway.requests.map((request) => request.authorization)).toEqual(["Bearer discovery", "Bearer inference"]);
+  });
+
+  it("refuses an unknown mode even if a stored key exists", () => {
+    expect(gatewayConfigFrom({ baseUrl: "http://localhost", authMode: "typo", apiKey: "unused" })).toEqual({ kind: "invalid_auth_mode" });
+  });
+});

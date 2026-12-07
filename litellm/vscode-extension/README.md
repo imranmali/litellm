@@ -13,6 +13,8 @@ The model list comes from the gateway's `GET /model_group/info` endpoint, scoped
 3. Enter a name for the connection, the gateway URL (for example `https://litellm.example.com`), and a LiteLLM virtual key. The key is stored in VS Code's secret storage
 4. Open the chat model picker. The gateway's chat models are listed under the name you chose, each with its price
 
+To use an existing CLI login, put the LiteLLM CLI on the extension host's PATH and run `lite --base-url https://litellm.example.com login --pkce` on that host. Set `authMode` to `cli` for the provider and leave the API key empty. The gateway URL and authentication mode can be distributed as non-secret provider configuration. The extension calls `lite auth print-token` with the configured gateway before each discovery and chat request so the CLI can renew its login.
+
 Add the same provider again with another name to reach a second gateway or a second key. Run `LiteLLM: Refresh Models` after the gateway's model list changes. To change the key of an existing connection or to drop it, use the gear on its row in the Language Models editor (`Update API Key`, `Delete`); to change the URL, open its entry with `Open in Language Models (JSON)` from the same menu. If the stored key is ever lost the editor shows a `missing its API key` row for that connection until you update the key
 
 ## Requirements

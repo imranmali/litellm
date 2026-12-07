@@ -1,16 +1,17 @@
+import { cliToken } from "./cli";
 import OpenAI from "openai";
 import type { ChatCompletionChunk, ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions";
 import packageJson from "../package.json";
 import { parseModelGroups, type ConfigurationValues, type ModelGroupInfo } from "./models";
 
-export interface GatewayConfig {
-  readonly baseUrl: string;
-  readonly apiKey: string;
-}
+export type GatewayConfig =
+  | { readonly baseUrl: string; readonly apiKey: string }
+  | { readonly baseUrl: string; readonly authMode: "cli" };
 
 export type GatewayConfigResult =
   | { readonly kind: "ok"; readonly config: GatewayConfig }
   | { readonly kind: "unconfigured" }
+  | { readonly kind: "invalid_auth_mode" }
   | { readonly kind: "missing_fields"; readonly fields: readonly string[] }
   | { readonly kind: "invalid_url"; readonly baseUrl: string };
 
@@ -54,13 +55,17 @@ export const gatewayConfigFrom = (configuration: ConfigurationValues | undefined
     return { kind: "unconfigured" };
   }
   const baseUrl = nonEmptyString(configuration.baseUrl);
+  const mode = configuration.authMode ?? "apiKey";
+  if (mode !== "apiKey" && mode !== "cli") return { kind: "invalid_auth_mode" };
   const apiKey = nonEmptyString(configuration.apiKey);
-  if (baseUrl === undefined || apiKey === undefined) {
-    const fields = [...(baseUrl === undefined ? ["Gateway URL"] : []), ...(apiKey === undefined ? ["API key"] : [])];
-    return { kind: "missing_fields", fields };
+  if (baseUrl === undefined) {
+    return { kind: "missing_fields", fields: mode === "apiKey" && apiKey === undefined ? ["Gateway URL", "API key"] : ["Gateway URL"] };
   }
   const root = gatewayRoot(baseUrl);
-  return root === undefined ? { kind: "invalid_url", baseUrl } : { kind: "ok", config: { baseUrl: root, apiKey } };
+  if (root === undefined) return { kind: "invalid_url", baseUrl };
+  if (mode === "cli") return { kind: "ok", config: { baseUrl: root, authMode: "cli" } };
+  if (apiKey === undefined) return { kind: "missing_fields", fields: ["API key"] };
+  return { kind: "ok", config: { baseUrl: root, apiKey } };
 };
 
 export const modelGroupInfoUrl = (root: string): string => `${root}/model_group/info`;
@@ -89,10 +94,11 @@ export const summarizeErrorBody = (body: string): string => {
   return message.length > ERROR_SUMMARY_LIMIT ? `${message.slice(0, ERROR_SUMMARY_LIMIT)}...` : message;
 };
 
-export const createGatewayClient = (fetchImpl: typeof fetch = fetch): GatewayClient => ({
+export const createGatewayClient = (fetchImpl: typeof fetch = fetch, getCliToken = cliToken): GatewayClient => ({
   async listModelGroups(config, signal) {
+    const key = "apiKey" in config ? config.apiKey : await getCliToken(config.baseUrl, signal);
     const response = await fetchImpl(modelGroupInfoUrl(config.baseUrl), {
-      headers: { Authorization: `Bearer ${config.apiKey}`, "User-Agent": USER_AGENT },
+      headers: { Authorization: `Bearer ${key}`, "User-Agent": USER_AGENT },
       signal,
     });
     if (!response.ok) {
@@ -101,9 +107,9 @@ export const createGatewayClient = (fetchImpl: typeof fetch = fetch): GatewayCli
     const parsed = parseModelGroups(await response.json());
     return parsed.kind === "ok" ? parsed : { kind: "invalid_response", reason: parsed.reason };
   },
-  streamChatCompletion(config, params, signal) {
+  async streamChatCompletion(config, params, signal) {
     const client = new OpenAI({
-      apiKey: config.apiKey,
+      apiKey: "apiKey" in config ? config.apiKey : await getCliToken(config.baseUrl, signal),
       baseURL: openAiBaseUrl(config.baseUrl),
       defaultHeaders: { "User-Agent": USER_AGENT },
       fetch: fetchImpl,

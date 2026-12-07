@@ -49,11 +49,20 @@
               "title": "API key",
               "description": "A LiteLLM virtual key. The models offered are the ones this key can access",
               "secret": true
+            },
+            "authMode": {
+              "type": "string",
+              "title": "Authentication",
+              "enum": [
+                "apiKey",
+                "cli"
+              ],
+              "default": "apiKey",
+              "description": "Use a stored virtual key or your current LiteLLM CLI login for this gateway."
             }
           },
           "required": [
-            "baseUrl",
-            "apiKey"
+            "baseUrl"
           ]
         }
       }
