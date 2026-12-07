@@ -64,6 +64,7 @@ from litellm.cost.shared.provider_costs import get_additional_costs
 from litellm.cost.shared.receipt import store_cost_breakdown_in_logging_obj
 from litellm.cost.shared.response_costs import (
     adjusted_stored_cost,
+    billed_flat_cost,
     breakdown_total,
     model_is_none_error,
     response_time_ms_for_cost,
@@ -628,6 +629,9 @@ def completion_cost(
                             "litellm.cost.dispatch.py::completion_cost() - Error inferring custom_llm_provider - %s",
                             e,
                         )
+                model_for_discount = custom_priced_request_model or (
+                    model.removeprefix("ai21/") if idx >= len(potential_model_names) else model
+                )
                 if CostCalculatorUtils.call_type_has_image_response(call_type) and isinstance(
                     completion_response, ImageResponse
                 ):
@@ -644,9 +648,11 @@ def completion_cost(
                         vertex_location=vertex_location,
                         service_tier=served_image_service_tier(completion_response, cost_per_token_usage_object),
                         logging_obj=litellm_logging_obj,
+                        discount_model=model_for_discount,
+                        region_name=region_name if isinstance(region_name, str) else None,
                     )
                 elif call_type in VIDEO_CALL_TYPES:
-                    return _VIDEO_COST_CALCULATOR.calculate(
+                    video_cost = _VIDEO_COST_CALCULATOR.calculate(
                         VideoGenerationCostRequest(
                             model=model,
                             custom_llm_provider=custom_llm_provider,
@@ -654,6 +660,13 @@ def completion_cost(
                             model_info=_deployment_model_info(litellm_logging_obj, custom_pricing, router_model_id),
                             requested_model=requested_model,
                         )
+                    )
+                    return billed_flat_cost(
+                        base_cost=video_cost,
+                        custom_llm_provider=custom_llm_provider,
+                        model=model_for_discount,
+                        litellm_logging_obj=litellm_logging_obj,
+                        region_name=region_name if isinstance(region_name, str) else None,
                     )
                 elif call_type in SPEECH_CALL_TYPES:
                     prompt_characters = speech_billed_characters(
@@ -768,9 +781,6 @@ def completion_cost(
                     completion_response=completion_response,
                     litellm_logging_obj=litellm_logging_obj,
                     total_time=total_time,
-                )
-                model_for_discount = custom_priced_request_model or (
-                    model.removeprefix("ai21/") if idx >= len(potential_model_names) else model
                 )
                 if (
                     not caller_set_prices
