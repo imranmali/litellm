@@ -17,6 +17,7 @@ import {
   getProxyBaseUrl,
   invitationCreateCall,
   userListCall,
+  type UserBudgetFilter,
   UserListResponse,
 } from "@/components/networking";
 import OnboardingModal, { InvitationLink } from "@/components/onboarding_link";
@@ -230,6 +231,7 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
   const userIdFilter = getFilterValue("user_id");
   const ssoUserIdFilter = getFilterValue("sso_user_id");
   const userRoleFilter = getFilterValue("user_role");
+  const budget = columnFilters.find((filter) => filter.id === "max_budget")?.value as UserBudgetFilter | undefined;
   const teamFilter = getFilterValue("team");
   const searchFilter = searchQuery.trim() || null;
 
@@ -241,6 +243,7 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
     ssoUserId: ssoUserIdFilter,
     role: userRoleFilter,
     team: teamFilter,
+    budget,
     sortBy,
     sortOrder,
     orgAdminOrgIds,
@@ -264,6 +267,7 @@ const ViewUserDashboard: React.FC<ViewUserDashboardProps> = ({
         sortOrder,
         orgAdminOrgIds ? orgAdminOrgIds.map((o) => o.organization_id) : null,
         searchFilter,
+        budget,
       );
     },
     enabled: Boolean(accessToken && token && userRole && userID),

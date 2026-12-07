@@ -913,6 +913,16 @@ describe("userListCall search serialization", () => {
     return new URL((url as Request).url).searchParams;
   };
 
+  it("sends a budget comparison even when the amount is zero", async () => {
+    const mockFetch = mockOkFetch();
+    await Networking.userListCall("token", null, 1, 25, null, null, null, null, null, null, null, null, {
+      op: "eq",
+      value: 0,
+    });
+    expect(lastParams(mockFetch).get("budget_op")).toBe("eq");
+    expect(lastParams(mockFetch).get("budget_value")).toBe("0");
+  });
+
   it("sends the combined search term as search, not user_email", async () => {
     const mockFetch = mockOkFetch();
 

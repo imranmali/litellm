@@ -33,6 +33,7 @@ async def sorted_user_ids(
     sso_user_ids: str | None,
     organization_ids: str | None,
     search: str | None,
+    budget_filter: tuple[Literal["gt", "lt", "eq"], float] | None = None,
 ) -> Sequence[str]:
     ids: Final = _csv_values(user_ids)
     sso_ids: Final = _csv_values(sso_user_ids)
@@ -44,6 +45,11 @@ async def sorted_user_ids(
         "WHERE k.user_id = u.user_id AND k.team_id IS DISTINCT FROM $11::text)"
     )
     direction: Final = "DESC" if descending else "ASC"
+    budget_clause = ""
+    if budget_filter is not None:
+        operator: Final = {"eq": "=", "gt": ">", "lt": "<"}[budget_filter[0]]
+        parameter: Final = "$12" if sort_by == "key_count" else "$11"
+        budget_clause = f"AND u.max_budget {operator} {parameter}::double precision"
     sql: Final = f"""
         SELECT u.user_id FROM "LiteLLM_UserTable" u
         WHERE ($1::text IS NULL OR u.user_role = $1)
@@ -59,6 +65,7 @@ async def sorted_user_ids(
                WHERE m.user_id = u.user_id AND m.organization_id = ANY($7::text[])))
           AND ($8::text IS NULL OR u.user_id ILIKE '%' || $8 || '%'
                OR u.user_email ILIKE '%' || $8 || '%')
+          {budget_clause}
         ORDER BY {expression} {direction}, u.user_id ASC
         LIMIT $9 OFFSET $10
     """
@@ -77,6 +84,7 @@ async def sorted_user_ids(
             take,
             skip,
             *((UI_SESSION_TOKEN_TEAM_ID,) if sort_by == "key_count" else ()),
+            *((budget_filter[1],) if budget_filter is not None else ()),
         )
     )
     return tuple(row.user_id for row in rows)

@@ -1122,6 +1122,11 @@ export const teamDeleteCall = async (accessToken: string, teamID: string) => {
 export type UserListResponse = components["schemas"]["UserListResponse"];
 export type UserInfo = UserListResponse["users"][number];
 
+export interface UserBudgetFilter {
+  op: "gt" | "lt" | "eq";
+  value: number;
+}
+
 export const userListCall = async (
   accessToken: string,
   userIDs: string[] | null = null,
@@ -1135,6 +1140,7 @@ export const userListCall = async (
   sortOrder: "asc" | "desc" | null = null,
   organizationIds: string[] | null = null,
   search: string | null = null,
+  budget?: UserBudgetFilter,
 ): Promise<UserListResponse> => {
   const { data } = await fetchClient.GET("/user/list", {
     headers: { [globalLitellmHeaderName]: `Bearer ${accessToken}` },
@@ -1151,6 +1157,8 @@ export const userListCall = async (
         sort_order: sortOrder || undefined,
         organization_ids: organizationIds && organizationIds.length > 0 ? organizationIds.join(",") : undefined,
         search: search || undefined,
+        budget_op: budget?.op,
+        budget_value: budget?.value,
       },
     },
   });

@@ -337,6 +337,20 @@ describe("ViewUserDashboard", () => {
   });
 
   describe("server-side query wiring", () => {
+    it("applies and removes a zero-dollar budget comparison", async () => {
+      const user = userEvent.setup();
+      renderDashboard();
+      await screen.findByText("test@example.com");
+      await user.click(screen.getByTestId("datatable-filters-trigger"));
+      await user.selectOptions(screen.getByRole("combobox", { name: "Budget comparison" }), "gt");
+      fireEvent.change(screen.getByRole("spinbutton", { name: "Budget (USD)" }), { target: { value: "0" } });
+      await user.click(screen.getByTestId("filter-drawer-apply"));
+      await waitFor(() => expect(userListCall.mock.lastCall?.[12]).toEqual({ op: "gt", value: 0 }));
+      expect(screen.getByTestId("filter-chip-max_budget")).toHaveTextContent("Above 0");
+      await user.click(screen.getByTestId("filter-chip-remove-max_budget"));
+      expect(screen.queryByTestId("filter-chip-max_budget")).not.toBeInTheDocument();
+    });
+
     it("requests page 1 with the default created_at desc sort", async () => {
       renderDashboard();
 

@@ -19,7 +19,7 @@ import traceback
 from collections.abc import Awaitable, Mapping, Sequence
 from datetime import datetime, timezone
 from types import MappingProxyType
-from typing import Final, Literal, Protocol, cast, overload
+from typing import Annotated, Final, Literal, Protocol, cast, overload
 
 import fastapi
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -2673,6 +2673,13 @@ async def get_users(
         description="Filter users by organization membership. Comma-separated list of org IDs.",
     ),
     user_api_key_dict: UserAPIKeyAuth = Depends(user_api_key_auth),
+    budget_op: Annotated[
+        Literal["gt", "lt", "eq"] | None,
+        fastapi.Query(description="Compare finite user budgets with budget_value. Unlimited budgets are excluded."),
+    ] = None,
+    budget_value: Annotated[
+        float | None, fastapi.Query(ge=0, allow_inf_nan=False, description="Budget in USD to compare with budget_op.")
+    ] = None,
 ):
     """
     Get a paginated list of users with filtering and sorting options.
@@ -2729,6 +2736,13 @@ async def get_users(
 
     # Build where conditions based on provided parameters
     where_conditions: dict[str, object] = {}
+
+    if (budget_op is None) != (budget_value is None):
+        raise HTTPException(status_code=422, detail="Provide both budget_op and budget_value.")
+    budget_filter: Final = (budget_op, budget_value) if budget_op is not None and budget_value is not None else None
+    if budget_filter is not None:
+        operator, amount = budget_filter
+        where_conditions["max_budget"] = {"equals" if operator == "eq" else operator: amount}
 
     if role:
         where_conditions["user_role"] = role
@@ -2797,6 +2811,7 @@ async def get_users(
             sso_user_ids=sso_user_ids,
             organization_ids=organization_ids,
             search=search,
+            budget_filter=budget_filter,
         )
         if computed_sort
         else ()

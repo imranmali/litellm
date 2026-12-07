@@ -13,7 +13,7 @@ import { Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { UserInfo } from "@/components/networking";
+import type { UserBudgetFilter, UserInfo } from "@/components/networking";
 import {
   DataTable,
   DataTableFilterDrawer,
@@ -59,7 +59,46 @@ const FILTER_LABEL_KEYS: Readonly<Record<string, ParseKeys>> = {
   sso_user_id: "users.table.filters.ssoId",
   user_role: "users.table.filters.role",
   team: "users.table.filters.team",
+  max_budget: "users.table.columns.budget",
 };
+
+function BudgetField({ value, onChange }: { value?: UserBudgetFilter; onChange: (filter?: UserBudgetFilter) => void }) {
+  const { t } = useTranslation();
+  const [draftOp, setDraftOp] = useState<UserBudgetFilter["op"]>(value?.op ?? "eq");
+  const op = value?.op ?? draftOp;
+
+  return (
+    <DataTableFilterField label={t("users.table.columns.budget")}>
+      <select
+        aria-label={t("users.table.filters.budgetComparison")}
+        value={op}
+        onChange={(event) => {
+          const nextOp = event.target.value as UserBudgetFilter["op"];
+          setDraftOp(nextOp);
+          if (value) onChange({ ...value, op: nextOp });
+        }}
+      >
+        {(["gt", "lt", "eq"] as const).map((key) => (
+          <option key={key} value={key}>
+            {t(`users.table.filters.budgetOperators.${key}`)}
+          </option>
+        ))}
+      </select>
+      <Input
+        aria-label={t("users.table.columns.budget")}
+        type="number"
+        min={0}
+        step="any"
+        value={value?.value ?? ""}
+        onChange={(event) => {
+          const amount = event.currentTarget.valueAsNumber;
+          onChange(Number.isFinite(amount) && amount >= 0 ? { op, value: amount } : undefined);
+        }}
+      />
+      <span className="text-xs text-muted-foreground">{t("users.table.filters.budgetHint")}</span>
+    </DataTableFilterField>
+  );
+}
 
 function EmptyState() {
   const { t } = useTranslation();
@@ -137,6 +176,10 @@ export function UsersTable({
 
   const formatFilterValue = (columnId: string, value: unknown): string => {
     const raw = String(value);
+    if (columnId === "max_budget") {
+      const budget = value as UserBudgetFilter;
+      return `${t(`users.table.filters.budgetOperators.${budget.op}`)} ${budget.value}`;
+    }
     if (columnId === "user_role") {
       return availableRoleDisplayLabel(raw, possibleUIRoles?.[raw]?.ui_label);
     }
@@ -185,8 +228,12 @@ export function UsersTable({
             title={t("users.table.filters.title")}
             description={t("users.table.filters.description")}
           >
-            {({ get, set }: FilterDraft<"sso_user_id" | "team" | "user_id" | "user_role">) => (
+            {({ get, set }: FilterDraft<"max_budget" | "sso_user_id" | "team" | "user_id" | "user_role">) => (
               <>
+                <BudgetField
+                  value={get("max_budget") as UserBudgetFilter | undefined}
+                  onChange={(filter) => set("max_budget", filter)}
+                />
                 <DataTableFilterField label={t("users.table.filters.userId")}>
                   <Input
                     value={(get("user_id") as string) ?? ""}

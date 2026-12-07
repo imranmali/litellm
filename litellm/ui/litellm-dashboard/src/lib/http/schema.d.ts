@@ -88153,6 +88153,10 @@ export interface operations {
                 sort_order?: string;
                 /** @description Filter users by organization membership. Comma-separated list of org IDs. */
                 organization_ids?: string | null;
+                /** @description Compare finite user budgets with budget_value. Unlimited budgets are excluded. */
+                budget_op?: ("gt" | "lt" | "eq") | null;
+                /** @description Budget in USD to compare with budget_op. */
+                budget_value?: number | null;
             };
             header?: never;
             path?: never;

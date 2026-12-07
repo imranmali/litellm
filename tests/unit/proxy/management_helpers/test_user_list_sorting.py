@@ -69,3 +69,31 @@ async def test_missing_user_filters_preserve_unfiltered_query() -> None:
     )
     assert result == ()
     assert prisma.db.query_raw.await_args.args[1:] == (None, None, None, None, True, (), (), None, 25, 0)
+
+
+@pytest.mark.parametrize("sort_by", ("key_count", "status"))
+@pytest.mark.parametrize(("operator", "sql_operator"), (("gt", ">"), ("lt", "<"), ("eq", "=")))
+@pytest.mark.asyncio
+async def test_computed_sort_limits_rows_after_filtering_by_budget(
+    sort_by: Literal["key_count", "status"], operator: Literal["gt", "lt", "eq"], sql_operator: str
+) -> None:
+    prisma: Final = MagicMock()
+    prisma.db.query_raw = AsyncMock(return_value=[])
+    await sorted_user_ids(
+        prisma,
+        sort_by=sort_by,
+        descending=False,
+        skip=5,
+        take=5,
+        role=None,
+        user_ids=None,
+        user_email=None,
+        team=None,
+        sso_user_ids=None,
+        organization_ids=None,
+        search=None,
+        budget_filter=(operator, 500.25),
+    )
+    sql, *bindings = prisma.db.query_raw.await_args.args
+    assert bindings[-1] == 500.25
+    assert f"u.max_budget {sql_operator} ${len(bindings)}::double precision" in sql.split("ORDER BY")[0]

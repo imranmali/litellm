@@ -21444,6 +21444,13 @@
       "filters": {
         "title": "筛选条件",
         "description": "筛选用户",
+        "budgetComparison": "预算比较",
+        "budgetHint": "不包含未设置预算上限的用户。",
+        "budgetOperators": {
+          "gt": "高于",
+          "lt": "低于",
+          "eq": "等于"
+        },
         "userId": "用户 ID",
         "ssoId": "SSO ID",
         "role": "角色",

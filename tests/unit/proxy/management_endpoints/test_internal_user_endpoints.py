@@ -2429,6 +2429,26 @@ def test_get_users_search_matches_user_id_or_email(mocker):
         app.dependency_overrides.pop(user_api_key_auth, None)
 
 
+@pytest.mark.parametrize(("op", "predicate"), (("gt", "gt"), ("lt", "lt"), ("eq", "equals")))
+def test_user_budget_filter_applies_to_results_and_total(mocker: MockerFixture, op: str, predicate: str) -> None:
+    from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
+
+    database = MagicMock()
+    table = database.db.litellm_usertable
+    table.find_many = AsyncMock(return_value=[])
+    table.count = AsyncMock(return_value=0)
+    mocker.patch("litellm.proxy.proxy_server.prisma_client", database)  # test-quality-ok: route reads this client
+    mocker.patch.dict(
+        app.dependency_overrides,
+        {user_api_key_auth: lambda: UserAPIKeyAuth(user_id="admin", user_role=LitellmUserRoles.PROXY_ADMIN)},
+    )
+    response = client.get("/user/list", params={"budget_op": op, "budget_value": 0, "team": "sales"})
+    assert response.status_code == 200, response.text
+    expected = {"teams": {"has": "sales"}, "max_budget": {predicate: 0.0}}
+    assert table.find_many.await_args.kwargs["where"] == expected
+    assert table.count.await_args.kwargs["where"] == expected
+
+
 def test_update_internal_user_params_reset_max_budget_with_none():
     """
     Test that _update_internal_user_params allows setting max_budget to None.
