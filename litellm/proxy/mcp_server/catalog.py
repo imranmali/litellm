@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import heapq
 import json
 import time
 from collections import UserDict
@@ -1138,8 +1139,70 @@ class ToolListingFailedOutright(MCPError):
     pass
 
 
+def _group_page_size(groups: Sequence[str], configured: Mapping[str, object]) -> int | None:
+    sizes: Final = tuple(configured.get(group) for group in groups)
+    if not sizes or any(type(size) is not int or size <= 0 for size in sizes):
+        return None
+    return max(size for size in sizes if isinstance(size, int))
+
+
+async def _gateway_tool_page_size(context: OperationContext) -> int | None:
+    from litellm.proxy._types import LitellmUserRoles
+    caller: Final = context.user_api_key_auth
+    if caller is None or caller.user_role in (LitellmUserRoles.PROXY_ADMIN, LitellmUserRoles.PROXY_ADMIN_VIEW_ONLY):
+        return None
+
+    from litellm.proxy.proxy_server import general_settings
+
+    configured: Final = general_settings.get("mcp_tools_page_size_by_group")
+    if not isinstance(configured, Mapping) or not configured:
+        return None
+
+    from litellm.proxy.mcp_server.auth.user_api_key_auth_mcp import MCPRequestHandler
+
+    return _group_page_size(await MCPRequestHandler.get_mcp_access_groups(caller), configured)
+
+
+def _group_page_after(cursor: str | None, purpose: str, now: int) -> str:
+    from mcp.types import INVALID_PARAMS
+
+    from litellm.proxy.mcp_server.outbound_credentials.result import Error
+    from litellm.proxy.mcp_server.state_tokens import open_state
+
+    if cursor is None:
+        return ""
+    opened: Final = open_state(cursor, purpose=purpose, now=now)
+    if isinstance(opened, Error) or not isinstance(opened.ok, str):
+        raise MCPError(code=INVALID_PARAMS, message="Invalid or expired tool page cursor; start a fresh listing")
+    return opened.ok
+
+
+def _group_tool_page(
+    listing: AggregateToolListing, size: int, after: str, purpose: str, now: int
+) -> AggregateToolListing:
+    from mcp.types import INTERNAL_ERROR
+
+    from litellm.proxy.mcp_server.outbound_credentials.result import Error
+    from litellm.proxy.mcp_server.state_tokens import seal_state
+
+    remaining: Final = heapq.nsmallest(
+        size + 1, (tool for tool in listing.tools if tool.name > after), key=lambda tool: tool.name
+    )
+    if len(remaining) <= size:
+        return listing._replace(tools=remaining)
+    page: Final = remaining[:size]
+    token: Final = seal_state(page[-1].name, purpose=purpose, expires_at=now + 600, now=now)
+    if isinstance(token, Error):
+        raise MCPError(code=INTERNAL_ERROR, message=token.error.value)
+    return listing._replace(tools=page, next_cursor=token.ok)
+
+
 async def list_gateway_tools(
-    context: OperationContext, params: PaginatedRequestParams, *, log_list_tools_to_spendlogs: bool = True
+    context: OperationContext,
+    params: PaginatedRequestParams,
+    *,
+    log_list_tools_to_spendlogs: bool = True,
+    group_pagination: bool = True,
 ) -> ListToolsResult:
     from mcp.types import INTERNAL_ERROR, ListToolsResult
 
@@ -1151,7 +1214,11 @@ async def list_gateway_tools(
     from litellm.proxy.mcp_server.operations import _list_mcp_tools
 
     caller, auth, servers, server_headers, oauth_headers, headers, client_ip = context.legacy_auth()
-    listing: Final = await _list_mcp_tools(
+    size: Final = await _gateway_tool_page_size(context) if group_pagination else None
+    purpose: Final = "mcp.tools.group.list.v1:" + _caller_scope(context, ()) if size is not None else ""
+    now: Final = int(time.time())
+    after: Final = _group_page_after(params.cursor, purpose, now) if size is not None else ""
+    complete: Final = await _list_mcp_tools(
         user_api_key_auth=caller,
         mcp_auth_header=auth,
         mcp_servers=servers,
@@ -1159,16 +1226,17 @@ async def list_gateway_tools(
         oauth2_headers=oauth_headers,
         raw_headers=headers,
         client_ip=client_ip,
-        params=params,
+        params=None if size is not None else params,
         protocol_version=context.protocol_version,
         log_list_tools_to_spendlogs=log_list_tools_to_spendlogs,
         record_listing=True,
         list_tools_log_source="mcp_protocol",
     )
+    listing: Final = _group_tool_page(complete, size, after, purpose, now) if size is not None else complete
     wire_outcomes: Final = (
         {key: outcome_wire_value(outcome) for key, outcome in listing.outcomes.items()} if listing.outcomes else None
     )
-    if params.cursor is None and listing_failed_outright(listing.outcomes):
+    if (size is not None or params.cursor is None) and listing_failed_outright(listing.outcomes):
         raise ToolListingFailedOutright(
             code=INTERNAL_ERROR,
             message="Every MCP server in scope failed to list tools",
@@ -1184,7 +1252,11 @@ async def list_gateway_tools(
 
 
 async def list_gateway_catalog(
-    context: OperationContext, request: CatalogListRequest, *, log_list_tools_to_spendlogs: bool = True
+    context: OperationContext,
+    request: CatalogListRequest,
+    *,
+    log_list_tools_to_spendlogs: bool = True,
+    group_pagination: bool = True,
 ) -> CatalogListResult:
     import time
 
@@ -1204,7 +1276,9 @@ async def list_gateway_catalog(
     context = replace(context, _caller=await MCPRequestHandler.refresh_catalog_authority(context.user_api_key_auth))
     params: Final = request.params or PaginatedRequestParams()
     if isinstance(request, ListToolsRequest):
-        return await list_gateway_tools(context, params, log_list_tools_to_spendlogs=log_list_tools_to_spendlogs)
+        return await list_gateway_tools(
+            context, params, log_list_tools_to_spendlogs=log_list_tools_to_spendlogs, group_pagination=group_pagination
+        )
     caller: Final = context.user_api_key_auth
     scope: Final = context.mcp_servers
     client_ip: Final = context.client_ip

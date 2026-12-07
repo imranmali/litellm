@@ -1317,3 +1317,68 @@ def test_configuration_identity_of_a_server_without_profiles_is_that_of_a_bare_s
         .keys()
         .isdisjoint({"additional_auth", "additional_auth_secrets_digest", "auth_profiles_unreadable"})
     )
+
+
+@pytest.mark.parametrize(
+    ("groups", "settings", "expected"),
+    [
+        (["a", "b"], {"a": 2, "b": 4}, 4),
+        (["a", "b"], {"a": 2}, None),
+        (["a"], {"a": True}, None),
+        (["a"], {"a": "2"}, None),
+        (["a"], {"a": 0}, None),
+        ([], {"a": 2}, None),
+    ],
+)
+def test_group_page_size(groups, settings, expected):
+    assert catalog._group_page_size(groups, settings) == expected
+
+
+def test_group_listing_resumes_after_last_returned_name(monkeypatch):
+    monkeypatch.setenv("LITELLM_SALT_KEY", "group-page-test")
+
+    def listing(*names):
+        return AggregateToolListing([Tool(name=name, input_schema={"type": "object"}) for name in names], {})
+
+    first = catalog._group_tool_page(listing("d", "b", "a", "c"), 2, "", "caller-1", 100)
+    assert [tool.name for tool in first.tools] == ["a", "b"]
+    assert first.next_cursor is not None
+    after = catalog._group_page_after(first.next_cursor, "caller-1", 101)
+    second = catalog._group_tool_page(listing("d", "bb", "aa", "a", "c"), 2, after, "caller-1", 101)
+    assert [tool.name for tool in second.tools] == ["bb", "c"]
+    last = catalog._group_tool_page(
+        listing("d", "bb", "aa", "a", "c"),
+        2,
+        catalog._group_page_after(second.next_cursor, "caller-1", 102),
+        "caller-1",
+        102,
+    )
+    assert [tool.name for tool in last.tools] == ["d"]
+    assert last.next_cursor is None
+    for token, purpose, now in [
+        (first.next_cursor, "caller-2", 101),
+        ("bogus", "caller-1", 101),
+        (first.next_cursor, "caller-1", 700),
+    ]:
+        with pytest.raises(MCPError) as invalid:
+            catalog._group_page_after(token, purpose, now)
+        assert invalid.value.error.code == -32602
+
+
+@pytest.mark.asyncio
+async def test_gateway_tools_applies_group_limit_after_fetching_the_authorized_listing(monkeypatch):
+    monkeypatch.setenv("LITELLM_SALT_KEY", "tool-list-test")
+    monkeypatch.setattr(catalog, "_gateway_tool_page_size", AsyncMock(return_value=1))
+    monkeypatch.setattr(catalog, "_caller_scope", lambda context, servers: "test-key-scope")
+    fetch = AsyncMock(
+        return_value=AggregateToolListing([Tool(name=name, input_schema={"type": "object"}) for name in ("b", "a")], {})
+    )
+    monkeypatch.setattr(mcp_operations, "_list_mcp_tools", fetch)
+    context = OperationContext(_caller=UserAPIKeyAuth(api_key="test-key"))
+
+    first = await catalog.list_gateway_tools(context, PaginatedRequestParams())
+    assert [tool.name for tool in first.tools] == ["a"]
+    second = await catalog.list_gateway_tools(context, PaginatedRequestParams(cursor=first.next_cursor))
+    assert [tool.name for tool in second.tools] == ["b"]
+    assert second.next_cursor is None
+    assert all(call.kwargs["params"] is None for call in fetch.await_args_list)

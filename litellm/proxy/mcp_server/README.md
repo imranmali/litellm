@@ -2,6 +2,18 @@
 
 Tools, prompts, resources, and resource templates retain upstream page boundaries. Follow the gateway's opaque `nextCursor` until it is absent. Each request checks the caller's current access and tool permissions. A cursor can be replayed and can be sent to another replica serving the same configuration
 
+Set a gateway-side tool count for MCP access groups in the proxy configuration:
+
+```yaml
+general_settings:
+  mcp_tools_page_size_by_group:
+    reporting: 20
+    search: 50
+```
+
+When all of a caller's groups have positive integer sizes, the gateway uses the largest one. It obtains the complete authorized list from the upstream servers, orders tools by their public names, and resumes after the last returned name on each request. Inserting or removing a tool before that name does not shift later results. An unconfigured group, an invalid size, or an administrator keeps the default upstream pagination.
+
+
 Set the same nonempty `LITELLM_SALT_KEY` on every replica. Pagination state uses authenticated encryption with purpose-separated HKDF keys derived only from this value. The master key is never a fallback. Complete single-page lists and direct tool calls work without a salt key; a listing that needs continuation returns an actionable configuration error instead of truncated results. Some SDKs automatically list tools when validating a tool-call response, so those SDK calls also require a salt when that listing is paginated
 
 Cursors expire ten minutes after the first page. Continuations do not extend that deadline. Rotating the salt invalidates all outstanding cursors; clients must start a new listing. During a rolling key change, replicas with different keys cannot accept each other's cursors. Coordinate the change across the fleet

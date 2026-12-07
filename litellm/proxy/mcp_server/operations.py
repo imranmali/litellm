@@ -3581,6 +3581,7 @@ async def _execute_handle_list_tools(
     host_progress_callback: ProgressCallback | None = None,
     *,
     log_list_tools_to_spendlogs: bool = True,
+    group_pagination: bool = True,
 ) -> ListToolsResult:
     from mcp.shared.exceptions import MCPError
     from mcp.types import INVALID_PARAMS
@@ -3620,7 +3621,11 @@ async def _execute_handle_list_tools(
 
         catalog: Final = MCPServerTargetCatalog(
             global_mcp_server_manager,
-            listing=partial(list_gateway_catalog, log_list_tools_to_spendlogs=log_list_tools_to_spendlogs),
+            listing=partial(
+                list_gateway_catalog,
+                log_list_tools_to_spendlogs=log_list_tools_to_spendlogs,
+                group_pagination=group_pagination,
+            ),
         )
         result: Final = await catalog.list(context, ListToolsRequest(params=params))
         assert isinstance(result, ListToolsResult)
@@ -3649,7 +3654,11 @@ async def _discover_tools_listing(
 
     try:
         return await _execute_handle_list_tools(
-            context, PaginatedRequestParams(), host_progress_callback, log_list_tools_to_spendlogs=False
+            context,
+            PaginatedRequestParams(),
+            host_progress_callback,
+            log_list_tools_to_spendlogs=False,
+            group_pagination=False,
         )
     except ToolListingFailedOutright:
         return ListToolsResult(tools=[])
