@@ -1,8 +1,16 @@
+import asyncio
 from collections.abc import Mapping
 
 import pytest
 
-from litellm.litellm_core_utils.total_deadline import InvalidTotalTimeout, TotalTimeout, total_timeout_from_request
+from litellm.litellm_core_utils.total_deadline import (
+    InvalidTotalTimeout,
+    TotalTimeout,
+    TotalTimeoutExpired,
+    total_deadline,
+    total_timeout_from_request,
+    total_timeout_held,
+)
 
 
 @pytest.mark.parametrize(
@@ -34,3 +42,17 @@ def test_a_total_timeout_that_is_not_a_positive_finite_number_of_seconds_is_inva
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "ten", ""])
 def test_an_invalid_total_timeout_header_is_invalid(value: str) -> None:
     assert isinstance(total_timeout_from_request(value, {}), InvalidTotalTimeout)
+
+
+@pytest.mark.asyncio
+async def test_nested_holds_defer_expiry_until_the_last_hold_exits() -> None:
+    protected_work_finished = False
+    with pytest.raises(TotalTimeoutExpired):
+        async with total_deadline(0, from_body=True):
+            async with total_timeout_held():
+                async with total_timeout_held():
+                    await asyncio.sleep(0)
+                await asyncio.sleep(0)
+                protected_work_finished = True
+            await asyncio.sleep(0)
+    assert protected_work_finished
