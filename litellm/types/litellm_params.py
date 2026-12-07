@@ -260,6 +260,7 @@ class SpecializedRouterOptions:
     auto_router_default_model: str | None = None
     auto_router_embedding_model: str | None = None
     auto_router_max_input_chars: int | None = None
+    auto_router_reminder_markers: Sequence[Mapping[str, str]] | None = None
     auto_router_routing_compression: str | None = None
     auto_router_model_compression: str | None = None
     complexity_router_config: Mapping[str, object] | None = None

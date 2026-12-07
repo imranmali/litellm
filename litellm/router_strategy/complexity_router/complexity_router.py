@@ -642,6 +642,14 @@ def _encrypted_classifier_task(
     }
 
 
+def request_reminder_markers(request_kwargs: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
+    if ComplexityRouter._is_codex_request(request_kwargs):
+        return _CODEX_REMINDER_MARKERS
+    if ComplexityRouter._request_user_agent_matches(request_kwargs, _is_opencode_user_agent):
+        return _OPENCODE_REMINDER_MARKERS
+    return _DEFAULT_REMINDER_MARKERS
+
+
 def _iter_human_asks_newest_first(
     messages: Sequence[Mapping[str, object]],
     marker_pairs: tuple[tuple[str, str], ...] = _DEFAULT_REMINDER_MARKERS,
@@ -4394,11 +4402,7 @@ class ComplexityRouter(CustomLogger):
     def _reminder_markers_for_request(self, request_kwargs: Mapping[str, object]) -> tuple[tuple[str, str], ...]:
         if self.config.reminder_markers is not None:
             return self._reminder_markers
-        if self._is_codex_request(request_kwargs):
-            return _CODEX_REMINDER_MARKERS
-        if self._request_user_agent_matches(request_kwargs, _is_opencode_user_agent):
-            return _OPENCODE_REMINDER_MARKERS
-        return _DEFAULT_REMINDER_MARKERS
+        return request_reminder_markers(request_kwargs)
 
     @staticmethod
     def _is_codex_request(request_kwargs: Mapping[str, object]) -> bool:

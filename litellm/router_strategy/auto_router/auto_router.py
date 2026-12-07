@@ -13,6 +13,7 @@ from litellm.constants import DEFAULT_AUTO_ROUTER_MAX_INPUT_CHARS
 from litellm.exceptions import Timeout as LiteLLMTimeout
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.litellm_core_utils.core_helpers import decoded_json_object, iter_items
+from litellm.litellm_core_utils.harness_context import SYSTEM_REMINDER_MARKERS, MarkerPairs
 from litellm.litellm_core_utils.internal_call_metadata import (
     effective_turn_off_message_logging,
     forwarded_internal_call_metadata,
@@ -72,6 +73,7 @@ class AutoRouter(CustomLogger):
         auto_router_config_path: str | None = None,
         auto_router_config: str | None = None,
         max_input_chars: int = DEFAULT_AUTO_ROUTER_MAX_INPUT_CHARS,
+        reminder_markers: Sequence[Mapping[str, str]] | None = None,
     ):
         """
         Auto-Router class that uses a semantic router to route requests to the appropriate model.
@@ -90,7 +92,17 @@ class AutoRouter(CustomLogger):
         from semantic_router.routers import SemanticRouter
 
         from litellm.router_strategy.auto_router.litellm_encoder import LiteLLMRouterEncoder
+        from litellm.router_strategy.complexity_router.config import ReminderMarkerPair
 
+        self._reminder_markers: Final = (
+            tuple(
+                (pair.open, pair.close)
+                for pair in TypeAdapter(tuple[ReminderMarkerPair, ...]).validate_python(reminder_markers)
+            )
+            or SYSTEM_REMINDER_MARKERS
+            if reminder_markers is not None
+            else None
+        )
         self.model_name: Final = model_name
         self.auto_router_config_path: str | None = auto_router_config_path
         self.auto_router_config: str | None = auto_router_config
@@ -180,27 +192,12 @@ class AutoRouter(CustomLogger):
         return await asyncio.shield(build_task)
 
     @staticmethod
-    def _extract_text_from_messages(messages: Sequence[Mapping[str, object]]) -> str:
-        """
-        Extract text content from the last user message for routing.
+    def _extract_text_from_messages(
+        messages: Sequence[Mapping[str, object]], marker_pairs: MarkerPairs = SYSTEM_REMINDER_MARKERS
+    ) -> str:
+        from litellm.router_strategy.complexity_router.complexity_router import _iter_human_asks_newest_first
 
-        Handles tool-call conversations (where the last message may be an
-        assistant or tool message with non-string content) and multimodal
-        messages (where content is a list of content blocks).
-        """
-        for msg in reversed(messages):
-            if msg.get("role") == "user":
-                content = msg.get("content")
-                if content is None:
-                    return ""
-                if isinstance(content, list):
-                    return " ".join(
-                        block.get("text", "")
-                        for block in content
-                        if isinstance(block, dict) and block.get("type") == "text"
-                    )
-                return str(content)
-        return ""
+        return next(_iter_human_asks_newest_first(messages, marker_pairs), "")
 
     async def async_pre_routing_hook(
         self,
@@ -217,6 +214,7 @@ class AutoRouter(CustomLogger):
         Used for the litellm auto-router to modify the request before the routing decision is made.
         """
         from litellm.litellm_core_utils.prompt_templates.factory import resolve_structured_messages
+        from litellm.router_strategy.complexity_router.complexity_router import request_reminder_markers
         from litellm.types.router import PreRoutingHookResponse
 
         resolved_messages: Final = (
@@ -227,10 +225,14 @@ class AutoRouter(CustomLogger):
         if resolved_messages is None:
             return None
 
-        routelayer: Final = await self._ensure_routelayer()
-
-        message_content: Final = self._extract_text_from_messages(resolved_messages)
-        outcome: Final = await self._match_route(routelayer, message_content, request_kwargs)
+        message_content: Final = self._extract_text_from_messages(
+            resolved_messages, self._reminder_markers or request_reminder_markers(request_kwargs)
+        )
+        outcome: Final = (
+            await self._match_route(await self._ensure_routelayer(), message_content, request_kwargs)
+            if message_content
+            else _SemanticMatchOutcome()
+        )
         routed_model: Final = outcome.route_name or self.default_model
         cause: Final[RoutingDecisionCause] = (
             "semantic_error"

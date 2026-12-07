@@ -409,6 +409,7 @@ class PreRoutingStrategies:
             default_model=params.auto_router_default_model,
             embedding_model=params.auto_router_embedding_model,
             ctx=self._ctx,  # pyright: ignore[reportArgumentType]  # the core's RoutingContext
+            reminder_markers=params.auto_router_reminder_markers,
             max_input_chars=max_input_chars if max_input_chars is not None else DEFAULT_AUTO_ROUTER_MAX_INPUT_CHARS,
         )
         self._register(self.auto, deployment, router, "Auto-router", replace_existing=replace_existing)

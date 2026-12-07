@@ -647,7 +647,7 @@ class TestAutoRouterRoutesResponsesApiInput:
 
         assert result is not None
         assert result.model == "fallback-model"
-        assert router.seen_text == ""
+        assert router.seen_text is None
 
 
 class TestAutoRouterAttributesItsEmbeddingSpend:
@@ -847,3 +847,40 @@ class TestAutoRouterColdStartDoesNotBlockTheEventLoop:
         )
 
         assert result is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("router_params", "metadata", "envelope"),
+    [
+        ({}, {}, "<system-reminder>instructions</system-reminder>"),
+        ({}, {"user_agent": "opencode/1.0"}, "<task_result>instructions</task_result>"),
+        ({"reminder_markers": [{"open": "<HOOK>", "close": "</HOOK>"}]}, {}, "<hook>instructions</hook>"),
+    ],
+)
+async def test_semantic_router_embeds_latest_human_ask(router_params, metadata, envelope):
+    embedding = StubEmbeddingRouter()
+    router = _auto_router(FixedRouteLayer(None), router=embedding, **router_params)
+    messages = [
+        {"role": "user", "content": f"{envelope}Explain this diff"},
+        {"role": "user", "content": [{"type": "tool_result", "content": "test output"}]},
+        {"role": "user", "content": envelope},
+    ]
+
+    result = await router.async_pre_routing_hook("my-auto-router", {"metadata": metadata}, messages)
+
+    assert embedding.seen_text == "Explain this diff"
+    assert result.messages == messages
+
+
+@pytest.mark.asyncio
+async def test_semantic_router_defaults_without_building_index_for_harness_only_input():
+    router = _auto_router(None)
+    with patch.object(router, "_ensure_routelayer", new_callable=AsyncMock) as ensure:
+        result = await router.async_pre_routing_hook(
+            "my-auto-router", {}, [{"role": "user", "content": "<system-reminder>instructions</system-reminder>"}]
+        )
+
+    ensure.assert_not_awaited()
+    assert result.model == "fallback-model"
+    assert result.routing_decision["cause"] == "semantic_no_match"
