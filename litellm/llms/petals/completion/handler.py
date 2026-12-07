@@ -1,6 +1,8 @@
+import re
 import time
 import types
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import litellm
@@ -19,6 +21,24 @@ from ..common_utils import PetalsError
 
 if TYPE_CHECKING:
     from litellm.litellm_core_utils.litellm_logging import Logging as LiteLLMLoggingObj
+
+
+_PINNED_REVISIONS: Final = types.MappingProxyType(
+    {"petals-team/StableBeluga2": "5e8703519b40c4c6c924c3ebfad0f7571282ff37"}
+)
+
+
+def _model_revision(model: str, revision: object) -> str | None:
+    if revision is None and Path(model).is_dir():
+        return None
+    selected: Final = _PINNED_REVISIONS.get(model) if revision is None else revision
+    if isinstance(selected, str) and re.fullmatch(r"[0-9a-fA-F]{40}", selected):
+        return selected.lower()
+    raise PetalsError(
+        status_code=400,
+        message="Set revision to the full Hugging Face commit SHA when loading a remote Petals model.",
+        headers={},
+    )
 
 
 def completion(
@@ -89,6 +109,7 @@ def completion(
             )
 
     else:
+        revision: Final = _model_revision(model, optional_params.get("revision"))
         try:
             from petals import AutoDistributedModelForCausalLM
             from transformers import AutoTokenizer
@@ -97,10 +118,8 @@ def completion(
                 "Importing torch, transformers, petals failed\nTry pip installing petals \npip install git+https://github.com/bigscience-workshop/petals"
             )
 
-        model = model
-
-        tokenizer: Final = AutoTokenizer.from_pretrained(model, use_fast=False, add_bos_token=False)
-        model_obj: Final = AutoDistributedModelForCausalLM.from_pretrained(model)
+        tokenizer: Final = AutoTokenizer.from_pretrained(model, use_fast=False, add_bos_token=False, revision=revision)
+        model_obj: Final = AutoDistributedModelForCausalLM.from_pretrained(model, revision=revision)
 
         ## LOGGING
         logging_obj.pre_call(
@@ -113,7 +132,8 @@ def completion(
         inputs: Final = tokenizer(prompt, return_tensors="pt")["input_ids"]
 
         # optional params: max_new_tokens=1,temperature=0.9, top_p=0.6
-        outputs: Final = model_obj.generate(inputs, **optional_params)
+        generation_params: Final = {key: value for key, value in optional_params.items() if key != "revision"}
+        outputs: Final = model_obj.generate(inputs, **generation_params)
 
         ## LOGGING
         logging_obj.post_call(

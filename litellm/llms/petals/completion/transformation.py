@@ -28,6 +28,9 @@ class PetalsConfig(BaseConfig):
 
     - `max_new_tokens` (integer): This represents the maximum number of newly generated tokens (excluding the prefix).
 
+    For local inference, pass `revision` with a full Hugging Face commit SHA.
+    The bundled StableBeluga2 model has a pinned default. Models loaded from a local directory need no revision.
+
     The generation parameters are compatible with `.generate()` from Hugging Face's Transformers library:
 
     - `do_sample` (boolean, optional): If set to 0 (default), the API runs greedy generation. If set to 1, the API performs sampling using the parameters below:
