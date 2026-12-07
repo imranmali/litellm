@@ -4,7 +4,7 @@ import os
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from io import BytesIO
+from io import BufferedReader, BytesIO
 from types import MappingProxyType
 from typing import Dict, Final
 from unittest.mock import MagicMock, patch
@@ -22,6 +22,43 @@ from litellm.llms.vertex_ai.image_edit.vertex_gemini_transformation import (
 )
 from litellm.types.images.main import ImageEditOptionalRequestParams
 from litellm.types.router import GenericLiteLLMParams
+
+
+@pytest.mark.parametrize("image_type", ("bytes", "memory", "buffered"))
+def test_vertex_edit_checks_each_inline_image_before_encoding(image_type: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("litellm.llms.vertex_ai.image_edit.vertex_gemini_transformation._MAX_INLINE_IMAGE_BYTES", 4)
+    config: Final = VertexAIGeminiImageEditConfig()
+
+    def edit(data: bytes) -> dict[str, JsonValue]:
+        image: Final = (
+            data
+            if image_type == "bytes"
+            else BytesIO(data)
+            if image_type == "memory"
+            else BufferedReader(BytesIO(data))
+        )
+        if isinstance(image, (BytesIO, BufferedReader)):
+            image.seek(2)
+        try:
+            body, _ = config.transform_image_edit_request(
+                "gemini-3.1-flash-image", "edit", [b"abcd", image], {}, GenericLiteLLMParams(), {}
+            )
+            return TypeAdapter(dict[str, JsonValue]).validate_json(TypeAdapter(str).validate_python(body))
+        finally:
+            if isinstance(image, (BytesIO, BufferedReader)):
+                assert image.tell() == 2
+                image.close()
+
+    assert edit(b"1234")["contents"] == {
+        "role": "USER",
+        "parts": [
+            {"inlineData": {"mimeType": "image/png", "data": "YWJjZA=="}},
+            {"inlineData": {"mimeType": "image/png", "data": "MTIzNA=="}},
+            {"text": "edit"},
+        ],
+    }
+    with pytest.raises(litellm.BadRequestError, match="5 bytes.*4 bytes per image"):
+        edit(b"12345")
 
 
 @pytest.mark.parametrize("traffic_type", ("ON_DEMAND_PRIORITY", "", None))

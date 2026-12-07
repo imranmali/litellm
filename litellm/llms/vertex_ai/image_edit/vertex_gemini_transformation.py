@@ -40,6 +40,7 @@ from litellm.types.llms.vertex_ai import (
 from litellm.types.router import GenericLiteLLMParams
 from litellm.types.utils import FileTypes, ImageObject, ImageResponse
 
+_MAX_INLINE_IMAGE_BYTES: Final = 256_000_000
 _JSON_DICT: Final = TypeAdapter(dict[str, object], config=ConfigDict(hide_input_in_errors=True))
 
 if TYPE_CHECKING:
@@ -199,7 +200,7 @@ class VertexAIGeminiImageEditConfig(BaseImageEditConfig, VertexLLM):
     ) -> tuple[dict[str, object], RequestFiles | None]:
         for name in caller_labels_header_names(headers):
             del headers[name]  # rebind-ok: the handler posts this dict, so a caller-set labels header must go
-        inline_parts: Final = self._prepare_inline_image_parts(image) if image else []
+        inline_parts: Final = self._prepare_inline_image_parts(image, model) if image else []
         if not inline_parts:
             raise litellm.BadRequestError(
                 message="Vertex AI Gemini image edit requires at least one image.",
@@ -274,32 +275,39 @@ class VertexAIGeminiImageEditConfig(BaseImageEditConfig, VertexLLM):
             raise empty_image_response_error(response_json, model, "vertex_ai", raw_response, model_response)
         return model_response
 
-    def _prepare_inline_image_parts(self, image: FileTypes | Sequence[FileTypes | None]) -> list[HttpxPartType]:
+    def _prepare_inline_image_parts(
+        self, image: FileTypes | Sequence[FileTypes | None], model: str
+    ) -> list[HttpxPartType]:
         images: Final[Sequence[object]] = image if isinstance(image, list) else [image]
         return [
             {
                 "inlineData": {
                     "mimeType": ImageEditRequestUtils.get_image_content_type(img),
-                    "data": base64.b64encode(self._read_all_bytes(img)).decode("utf-8"),
+                    "data": base64.b64encode(self._read_all_bytes(img, model)).decode("utf-8"),
                 }
             }
             for img in images
             if img is not None
         ]
 
-    def _read_all_bytes(self, image: object) -> bytes:
+    def _read_all_bytes(self, image: object, model: str) -> bytes:
+        def validate_size(size: int) -> None:
+            if size > _MAX_INLINE_IMAGE_BYTES:
+                raise litellm.BadRequestError(
+                    message=f"Inline image is {size} bytes. Vertex AI accepts at most {_MAX_INLINE_IMAGE_BYTES} bytes per image.",
+                    model=model,
+                    llm_provider="vertex_ai",
+                )
+
         if isinstance(image, bytes):
+            validate_size(len(image))
             return image
-        if isinstance(image, BytesIO):
-            current_pos = image.tell()
-            image.seek(0)
-            data = image.read()
-            image.seek(current_pos)
-            return data
-        if isinstance(image, BufferedReader):
-            current_pos = image.tell()
-            image.seek(0)
-            data = image.read()
-            image.seek(current_pos)
-            return data
+        if isinstance(image, (BytesIO, BufferedReader)):
+            current_pos: Final = image.tell()
+            try:
+                validate_size(image.seek(0, os.SEEK_END))
+                image.seek(0)
+                return image.read()
+            finally:
+                image.seek(current_pos)
         raise ValueError("Unsupported image type for Vertex AI Gemini image edit.")
