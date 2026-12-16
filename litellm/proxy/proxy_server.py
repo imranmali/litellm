@@ -6817,6 +6817,10 @@ class ProxyConfig:
         litellm_settings = config.get("litellm_settings", None)
         if litellm_settings is None:
             litellm_settings = {}
+
+        from litellm.anthropic_beta_headers_manager import configure_beta_header_overrides
+
+        configure_beta_header_overrides(litellm_settings.get("anthropic_beta_headers"))
         if litellm_settings:
             # Prometheus collectors have fixed label schemas. Load and validate this
             # setting before processing callbacks so YAML key order cannot construct
@@ -7152,7 +7156,7 @@ class ProxyConfig:
                     setattr(litellm, key, value)
                 elif key == "drop_params":
                     litellm.drop_params = parse_litellm_settings_drop_params(value)
-                elif key == "suppress_startup_output":
+                elif key in {"suppress_startup_output", "anthropic_beta_headers"}:
                     continue
                 elif key == "model_fallbacks":
                     verbose_proxy_logger.warning(

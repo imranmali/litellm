@@ -30,11 +30,11 @@ from collections.abc import Mapping, MutableMapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from importlib.resources import files
-from typing import Final, Literal, TypeAlias, TypeVar
+from typing import Annotated, Final, Literal, TypeAlias, TypeVar
 from urllib.parse import urlparse
 
 import httpx
-from pydantic import TypeAdapter
+from pydantic import StringConstraints, TypeAdapter
 
 from litellm._logging import verbose_logger
 from litellm.litellm_core_utils.offline_mode import is_offline_mode
@@ -51,6 +51,12 @@ _DECODED_JSON: Final = TypeAdapter(object)
 
 BetaPlacement: TypeAlias = Literal["header", "body"]
 _HEADER_ONLY_COLUMN_SUFFIX: Final = "_header_only"
+_BetaToken: TypeAlias = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9._-]+$")]
+_BetaOverrides: TypeAlias = Mapping[_BetaToken, Mapping[_BetaToken, _BetaToken | None]]
+_BETA_OVERRIDES_ADAPTER: Final = TypeAdapter(_BetaOverrides)
+_BETA_COLUMN_ADAPTER: Final = TypeAdapter(Mapping[str, str | None])
+_beta_header_overrides: _BetaOverrides = {}
+_base_beta_headers_config: dict[str, object] | None = None
 _HeadersT = TypeVar("_HeadersT", bound=MutableMapping[str, str])
 
 
@@ -180,6 +186,42 @@ def get_beta_headers_config(url: str) -> dict[str, object]:
     return content
 
 
+def _with_beta_overrides(base: dict[str, object], overrides: _BetaOverrides) -> dict[str, object]:
+    if not overrides:
+        return base
+    effective: Final = {**base}  # mutable-ok: merge each configured column into a detached snapshot
+    for provider, additions in overrides.items():
+        header_name: Final = f"{provider}{_HEADER_ONLY_COLUMN_SUFFIX}"
+        column: Final = _BETA_COLUMN_ADAPTER.validate_python(base.get(provider, {}))
+        header_only: Final = _BETA_COLUMN_ADAPTER.validate_python(base.get(header_name, {}))
+        effective[provider] = {
+            **column,
+            **{name: value for name, value in additions.items() if name not in header_only},
+        }
+        if header_only:
+            effective[header_name] = {
+                **header_only,
+                **{name: value for name, value in additions.items() if name in header_only},
+            }
+    return effective
+
+
+def configure_beta_header_overrides(value: object) -> None:
+    """Set provider-specific additions without changing the fetched or bundled registry."""
+    overrides: Final = _BETA_OVERRIDES_ADAPTER.validate_python({} if value is None else value)
+    if any(
+        name in ("description", "provider_aliases") or name.endswith(_HEADER_ONLY_COLUMN_SUFFIX) for name in overrides
+    ):
+        raise ValueError("Anthropic beta header overrides must use canonical provider names")
+
+    global _beta_header_overrides, _BETA_HEADERS_CONFIG
+    with _BETA_HEADERS_CONFIG_LOCK:
+        if overrides != _beta_header_overrides:
+            if _base_beta_headers_config is not None:
+                _BETA_HEADERS_CONFIG = _with_beta_overrides(_base_beta_headers_config, overrides)
+            _beta_header_overrides = overrides
+
+
 def _load_beta_headers_config() -> dict:
     """
     Load the beta headers configuration.
@@ -190,7 +232,7 @@ def _load_beta_headers_config() -> dict:
     Returns:
         Dict containing the beta headers configuration
     """
-    global _BETA_HEADERS_CONFIG
+    global _BETA_HEADERS_CONFIG, _base_beta_headers_config
 
     if _BETA_HEADERS_CONFIG is not None:
         return _BETA_HEADERS_CONFIG
@@ -201,7 +243,8 @@ def _load_beta_headers_config() -> dict:
 
         from litellm import anthropic_beta_headers_url
 
-        _BETA_HEADERS_CONFIG = get_beta_headers_config(url=anthropic_beta_headers_url)
+        _base_beta_headers_config = get_beta_headers_config(url=anthropic_beta_headers_url)
+        _BETA_HEADERS_CONFIG = _with_beta_overrides(_base_beta_headers_config, _beta_header_overrides)
         verbose_logger.debug("Loaded and cached beta headers config")
 
         return _BETA_HEADERS_CONFIG
@@ -291,7 +334,7 @@ def has_beta_headers_config(provider: str) -> bool:
     config: Final = _bundled_beta_headers_config()
     aliases: Final = config.get("provider_aliases", {})
     canonical_provider: Final = (aliases.get(provider) if isinstance(aliases, Mapping) else None) or provider
-    return canonical_provider in config
+    return canonical_provider in config or bool(_beta_header_overrides.get(canonical_provider))
 
 
 def filter_and_transform_beta_headers(

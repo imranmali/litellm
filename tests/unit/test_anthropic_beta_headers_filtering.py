@@ -791,3 +791,55 @@ def test_each_row_forwards_exactly_its_verified_preserved_thinking_cells(bundled
         headers={"anthropic-beta": ",".join(PRESERVED_THINKING_BETAS)}, provider=provider
     )
     assert sorted(result["anthropic-beta"].split(",")) == sorted(forwarded), (provider, result)
+
+
+def test_operator_beta_overrides_are_provider_scoped_and_survive_reload(monkeypatch: pytest.MonkeyPatch) -> None:
+    from litellm.anthropic_beta_headers_manager import (
+        configure_beta_header_overrides,
+        reload_beta_headers_config,
+    )
+
+    monkeypatch.setenv("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
+    monkeypatch.setattr(anthropic_beta_headers_manager, "_BETA_HEADERS_CONFIG", None)
+    monkeypatch.setattr(anthropic_beta_headers_manager, "_base_beta_headers_config", None)
+    monkeypatch.setattr(anthropic_beta_headers_manager, "_beta_header_overrides", {})
+    name: Final = "operator-defined-beta"
+    original: Final = reload_beta_headers_config()
+    assert filter_and_transform_beta_headers([name], "anthropic") == []
+    configure_beta_header_overrides({"anthropic": {name: "provider-defined-beta"}})
+
+    assert filter_and_transform_beta_headers([name], "anthropic") == ["provider-defined-beta"]
+    assert filter_and_transform_beta_headers([name], "vertex_ai") == []
+    updated: Final = reload_beta_headers_config()
+    assert updated["anthropic"][name] == "provider-defined-beta"
+    assert all(updated["anthropic"][key] == value for key, value in original["anthropic"].items())
+    configure_beta_header_overrides(None)
+    assert filter_and_transform_beta_headers([name], "anthropic") == []
+
+
+@pytest.mark.parametrize("mapped", [True, 123, "invalid\nheader", "two,headers"])
+def test_operator_beta_overrides_reject_invalid_values(mapped: object) -> None:
+    from pydantic import ValidationError
+
+    from litellm.anthropic_beta_headers_manager import configure_beta_header_overrides
+
+    with pytest.raises(ValidationError):
+        configure_beta_header_overrides({"anthropic": {"test-beta": mapped}})
+
+
+def test_operator_override_preserves_header_only_placement(monkeypatch: pytest.MonkeyPatch) -> None:
+    from litellm.anthropic_beta_headers_manager import configure_beta_header_overrides
+
+    monkeypatch.setattr(anthropic_beta_headers_manager, "_BETA_HEADERS_CONFIG", None)
+    monkeypatch.setattr(anthropic_beta_headers_manager, "_base_beta_headers_config", None)
+    monkeypatch.setattr(anthropic_beta_headers_manager, "_beta_header_overrides", {})
+    monkeypatch.setenv("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
+    config: Final = GetAnthropicBetaHeadersConfig.load_local_beta_headers_config()
+    name: Final = next(iter(config["vertex_ai_header_only"]))
+
+    configure_beta_header_overrides({"vertex_ai": {name: "operator-header"}})
+    assert filter_and_transform_beta_headers([name], "vertex_ai") == ["operator-header"]
+    assert filter_and_transform_beta_headers([name], "vertex_ai", placement="body") == []
+
+    configure_beta_header_overrides({"vertex_ai": {name: None}})
+    assert filter_and_transform_beta_headers([name], "vertex_ai") == []
