@@ -4,7 +4,7 @@ import { parseAsStringLiteral, useQueryState } from "nuqs";
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AreaChart, BarChart, CustomLegend, DonutChart, SEQUENTIAL_COLOR_RAMP } from "@/components/shared/charts";
+import { AreaChart, BarChart, CustomLegend, SEQUENTIAL_COLOR_RAMP } from "@/components/shared/charts";
 import AdvancedDatePicker from "@/components/shared/advanced_date_picker";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,13 +16,11 @@ import {
   localIsoDay,
   MAX_POINTS_WITH_DOTS,
   SAVINGS_COLORS,
-  SAVINGS_DRIVERS,
   SAVINGS_SERIES,
   SavingsAccumulation,
   SavingsPoint,
   savingsSeriesOf,
   shortDate,
-  sumOverDays,
   toCumulative,
   topToolsBySpend,
   usd,
@@ -106,20 +104,6 @@ const UsageTab: React.FC<UsageTabProps> = ({ accessToken, activity }) => {
     .filter(Boolean)
     .join(" \u00b7 ");
 
-  // A driver can come out negative (auto-router pays a cold-cache write on every
-  // model switch), and a negative slice has no meaning in a donut, so only drivers
-  // that actually saved are plotted; the range total keeps the signed truth.
-  const byDriver = useMemo(
-    () =>
-      SAVINGS_DRIVERS.map(({ name, color, of }) => ({
-        driver: name,
-        color,
-        usd: sumOverDays(results, of),
-      })).filter((d) => d.usd > 0),
-    [results],
-  );
-  const plottedDriverTotal = useMemo(() => byDriver.reduce((sum, d) => sum + d.usd, 0), [byDriver]);
-
   const topTools = useMemo(() => topToolsBySpend(toolSpend?.by_tool ?? []), [toolSpend]);
   const topToolNames = useMemo(() => topTools.map((t) => t.tool_name), [topTools]);
   const topToolsChart = useMemo<Record<string, string | number>[]>(
@@ -145,76 +129,55 @@ const UsageTab: React.FC<UsageTabProps> = ({ accessToken, activity }) => {
 
       <SavingsTiles results={results} isLoading={loading} />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          {/* CardHeader's own slots rather than hand-rolled rows: the action column is
-              sized to its content and the title column takes the rest, so the subtitle
-              never competes with the controls for width and neither moves when it grows.
-              The controls wrap within their column instead of pushing past the card */}
-          <CardHeader>
-            <CardTitle>{t("costOptimization.usage.savings.title")}</CardTitle>
-            <CardDescription>{savingsSubtitle}</CardDescription>
-            <CardAction className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-              <CustomLegend categories={SAVINGS_SERIES} categoryLabels={savingsLabels} colors={SAVINGS_COLORS} />
-              <Tabs
-                value={accumulation}
-                onValueChange={(value) =>
-                  void setAccumulation(value === "per-interval" ? "per-interval" : "cumulative")
-                }
-              >
-                <TabsList>
-                  <TabsTrigger value="cumulative">{t("costOptimization.usage.savings.cumulative")}</TabsTrigger>
-                  <TabsTrigger value="per-interval">{intervalLabel}</TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            {accumulation === "cumulative" ? (
-              <AreaChart
-                data={overTime}
-                index="date"
-                categories={SAVINGS_SERIES}
-                categoryLabels={savingsLabels}
-                colors={SAVINGS_COLORS}
-                valueFormatter={usd}
-                showLegend={false}
-                showDots={overTime.length <= MAX_POINTS_WITH_DOTS}
-              />
-            ) : (
-              // Not stacked: a driver can be negative once a model switch is charged
-              // for its cold cache, and stacking would draw that segment below the axis
-              // while the remaining bar still read as the day's total
-              <BarChart
-                data={overTime}
-                index="date"
-                categories={SAVINGS_SERIES}
-                categoryLabels={savingsLabels}
-                colors={SAVINGS_COLORS}
-                valueFormatter={usd}
-                showLegend={false}
-              />
-            )}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("costOptimization.usage.savingsByDriver")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <DonutChart
-              className="h-80"
-              data={byDriver.map((driver) => ({ ...driver, driver: savingsLabels[driver.driver] }))}
-              index="driver"
-              category="usd"
-              colors={byDriver.map((d) => d.color)}
+      <Card>
+        {/* CardHeader's own slots rather than hand-rolled rows: the action column is
+            sized to its content and the title column takes the rest, so the subtitle
+            never competes with the controls for width and neither moves when it grows.
+            The controls wrap within their column instead of pushing past the card */}
+        <CardHeader>
+          <CardTitle>{t("costOptimization.usage.savings.title")}</CardTitle>
+          <CardDescription>{savingsSubtitle}</CardDescription>
+          <CardAction className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            <CustomLegend categories={SAVINGS_SERIES} categoryLabels={savingsLabels} colors={SAVINGS_COLORS} />
+            <Tabs
+              value={accumulation}
+              onValueChange={(value) => void setAccumulation(value === "per-interval" ? "per-interval" : "cumulative")}
+            >
+              <TabsList>
+                <TabsTrigger value="cumulative">{t("costOptimization.usage.savings.cumulative")}</TabsTrigger>
+                <TabsTrigger value="per-interval">{intervalLabel}</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {accumulation === "cumulative" ? (
+            <AreaChart
+              data={overTime}
+              index="date"
+              categories={SAVINGS_SERIES}
+              categoryLabels={savingsLabels}
+              colors={SAVINGS_COLORS}
               valueFormatter={usd}
-              showLabel
-              label={usd(plottedDriverTotal)}
+              showLegend={false}
+              showDots={overTime.length <= MAX_POINTS_WITH_DOTS}
             />
-          </CardContent>
-        </Card>
-      </div>
+          ) : (
+            // Not stacked: a driver can be negative once a model switch is charged
+            // for its cold cache, and stacking would draw that segment below the axis
+            // while the remaining bar still read as the day's total
+            <BarChart
+              data={overTime}
+              index="date"
+              categories={SAVINGS_SERIES}
+              categoryLabels={savingsLabels}
+              colors={SAVINGS_COLORS}
+              valueFormatter={usd}
+              showLegend={false}
+            />
+          )}
+        </CardContent>
+      </Card>
 
       {canViewProxyWideCostData && (
         <Card>

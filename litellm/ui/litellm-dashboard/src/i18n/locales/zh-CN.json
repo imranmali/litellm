@@ -4655,7 +4655,6 @@
         "cumulative": "累计"
       },
       "bucketedByUtcDay": "费用按 UTC 日期汇总",
-      "savingsByDriver": "按来源统计节省费用",
       "toolSpend": {
         "title": "按工具统计费用",
         "description": "统计调用各工具的请求费用，包含 MCP 与客户端工具，仅声明但未调用不计入。调用多个工具的请求会将全部费用归于每个工具，因此此数据用于归因而非费用拆分。",
@@ -9933,12 +9932,7 @@
       "show": "显示密码"
     },
     "savingsTiles": {
-      "total": {
-        "label": "已记录的总节省费用",
-        "loading": "加载中…",
-        "hint": "压缩 + 提示词缓存 + 自动路由",
-        "info": "旁边三张卡片所记录节省金额的总和，不包含没有估算值的自动路由请求。其中缓存部分仅计入 LiteLLM 注入带来的节省；客户端或提供商提供的缓存仅计入缓存卡片的总计。"
-      },
+      "independentBaselines": "各项估算采用不同的基准，节省金额可能重叠。",
       "compression": {
         "label": "压缩节省的费用",
         "hint": "已压缩 {{tokens}} 个 Token",

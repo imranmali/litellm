@@ -4935,7 +4935,6 @@
         "cumulative": "Cumulative"
       },
       "bucketedByUtcDay": "Spend is bucketed by UTC day",
-      "savingsByDriver": "Savings by driver",
       "toolSpend": {
         "title": "Spend by tool",
         "description": "Spend on requests that invoked each tool (MCP and client-side tools); declaring a tool without invoking it does not count. A request that invoked multiple tools counts its full spend toward each, so this attributes rather than partitions spend.",
@@ -10226,12 +10225,7 @@
       "show": "Show password"
     },
     "savingsTiles": {
-      "total": {
-        "label": "Total recorded savings",
-        "loading": "Loading...",
-        "hint": "Compression + prompt caching + auto-router",
-        "info": "The sum of recorded savings in the three tiles beside it. Auto-router requests without an estimate are excluded. Its caching term is the LiteLLM-injected share; caching supplied by clients or providers appears only in the caching tile's Total figure."
-      },
+      "independentBaselines": "Each estimate uses a different baseline. The amounts can overlap.",
       "compression": {
         "label": "Compression savings",
         "hint": "{{tokens}} tokens compressed",
