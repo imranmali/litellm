@@ -246,6 +246,12 @@ def litellm_proxy_cli() -> None:
     deprecated_litellm_proxy()
 
 
+def cost_estimate() -> None:
+    from litellm.cli.cost_estimate import cost_estimate as estimate
+
+    estimate()
+
+
 def proxy_server() -> None:
     from litellm.proxy.proxy_cli import run_server
 
