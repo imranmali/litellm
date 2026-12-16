@@ -416,5 +416,11 @@
       "/v1/chat/completions",
       "/v1/completions"
     ]
+  },
+  "maple": {
+    "base_url": "http://127.0.0.1:8080/v1",
+    "api_key_env": "MAPLE_API_KEY",
+    "api_base_env": "MAPLE_API_BASE",
+    "supported_endpoints": ["/v1/chat/completions", "/v1/embeddings"]
   }
 }
