@@ -1518,16 +1518,10 @@ async def find_member_if_email(user_email: str, prisma_client: PrismaClient) -> 
             "error": f"Unique user not found for user_email={user_email}. Potential duplicate OR non-existent user_email in LiteLLM_UserTable. Use 'user_id' instead."
         },
     )
-    try:
-        existing_user_email_row: Final = await UserRepository(prisma_client).table.find_unique(
-            where={"user_email": user_email}
-        )
-    except Exception:
+    users: Final = await UserRepository(prisma_client).find_many(where={"user_email": user_email}, take=2)
+    if len(users) != 1:
         raise not_unique_user_email_error
-    if existing_user_email_row is None:
-        raise not_unique_user_email_error
-    existing_user_email_row_pydantic: Final = LiteLLM_UserTable.model_validate(existing_user_email_row.model_dump())
-    return existing_user_email_row_pydantic
+    return users[0]
 
 
 @router.patch(
@@ -1792,73 +1786,46 @@ async def add_member_to_organization(
     - Add user to organization in LiteLLM_OrganizationMembership
     """
 
-    try:
-        user_object: LiteLLM_UserTable | None = None
-        existing_user_id_row = None
-        existing_user_email_row = None
-        ## Check if user exists in LiteLLM_UserTable - user exists - either the user_id or user_email is in LiteLLM_UserTable
-        if member.user_id is not None:
-            existing_user_id_row = await _table(UserRepository(prisma_client)).find_unique(
-                where={"user_id": member.user_id}
-            )
-
-        if existing_user_id_row is None and member.user_email is not None:
-            try:
-                existing_user_email_row = await UserRepository(prisma_client).table.find_unique(
-                    where={"user_email": member.user_email}
-                )
-            except Exception as e:
-                raise ValueError(
-                    f"Potential NON-Existent or Duplicate user email in DB: Error finding a unique instance of user_email={member.user_email} in LiteLLM_UserTable.: {e}"
-                )
-
-        ## If user does not exist, create a new user
-        if existing_user_id_row is None and existing_user_email_row is None:
-            # Create a new user - since user does not exist
-            user_id: Final[str] = member.user_id or str(uuid.uuid4())
-            new_user_defaults: Final = get_new_internal_user_defaults(
-                user_id=user_id,
-                user_email=member.user_email,
-            )
-
-            _returned_user = await prisma_client.insert_data(data=new_user_defaults, table_name="user")
-            if _returned_user is not None:
-                user_object = LiteLLM_UserTable.model_validate(_returned_user.model_dump())
-        elif existing_user_email_row is not None and (
-            len(existing_user_email_row)  # pyright: ignore[reportArgumentType]  # find_unique yields a row, not a list
-            > 1
-        ):
+    users: Final = UserRepository(prisma_client)
+    user_object = await users.find_by_id(member.user_id) if member.user_id is not None else None
+    if user_object is None and member.user_email is not None:
+        matching_users: Final = await users.find_many(where={"user_email": member.user_email}, take=2)
+        if len(matching_users) > 1:
             raise HTTPException(
                 status_code=400,
                 detail={"error": "Multiple users with this email found in db. Please use 'user_id' instead."},
             )
-        elif existing_user_email_row is not None:
-            user_object = LiteLLM_UserTable.model_validate(existing_user_email_row.model_dump())
-        elif existing_user_id_row is not None:
-            user_object = LiteLLM_UserTable.model_validate(existing_user_id_row.model_dump())
-        else:
-            raise HTTPException(
-                status_code=404,
-                detail={"error": f"User not found for user_id={member.user_id} and user_email={member.user_email}"},
-            )
-
-        if user_object is None:
-            raise ValueError(
-                f"User does not exist in LiteLLM_UserTable. user_id={member.user_id} and user_email={member.user_email}"
-            )
-
-        # Add user to organization
-        _organization_membership: Final = await _table(OrganizationMembershipRepository(prisma_client)).create(
-            data={
-                "organization_id": organization_id,
-                "user_id": user_object.user_id,
-                "user_role": member.role,
-            }
+        user_object = matching_users[0] if matching_users else None
+    elif user_object is not None and member.user_email is not None and user_object.user_email != member.user_email:
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "The provided user_id and user_email do not belong to the same user."},
         )
-        organization_membership: Final = LiteLLM_OrganizationMembershipTable.model_validate(
-            _organization_membership.model_dump()
-        )
-        return user_object, organization_membership
 
-    except Exception as e:
-        raise ValueError(f"Error adding member={member} to organization={organization_id}: {e}")
+    if user_object is None:
+        user_id: Final = member.user_id or str(uuid.uuid4())
+        new_user_defaults: Final = get_new_internal_user_defaults(
+            user_id=user_id,
+            user_email=member.user_email,
+        )
+        created: Final = await prisma_client.insert_data(data=new_user_defaults, table_name="user")
+        if created is not None:
+            user_object = LiteLLM_UserTable.model_validate(created.model_dump())
+
+    if user_object is None:
+        raise ValueError(
+            f"User does not exist in LiteLLM_UserTable. user_id={member.user_id} and user_email={member.user_email}"
+        )
+
+    # Add user to organization
+    _organization_membership: Final = await _table(OrganizationMembershipRepository(prisma_client)).create(
+        data={
+            "organization_id": organization_id,
+            "user_id": user_object.user_id,
+            "user_role": member.role,
+        }
+    )
+    organization_membership: Final = LiteLLM_OrganizationMembershipTable.model_validate(
+        _organization_membership.model_dump()
+    )
+    return user_object, organization_membership
