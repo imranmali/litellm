@@ -54,6 +54,24 @@ make help
 
 That's it! Your local development environment is ready.
 
+#### Source builds on Windows Arm64
+
+Use native Arm64 Python and the `aarch64-pc-windows-msvc` Rust toolchain.
+Install the Arm64 C++ build tools and Windows SDK from Visual Studio Build Tools,
+and include the C++ Clang Compiler for Windows component. The Rust bridge uses
+`aws-lc-sys`, which requires Clang for its Arm64 assembly.
+
+Run the build from an Arm64 Visual Studio developer PowerShell where
+`clang-cl --version` succeeds. Current `aws-lc-sys` versions discover `clang-cl`
+automatically. If an older release passes a `.S` file to `cl.exe` and fails with
+`LNK1181`, select Clang explicitly before retrying the source install. The commands
+below show the standalone LLVM installation path and the affected LiteLLM version.
+
+```powershell
+$env:CC_aarch64_pc_windows_msvc = "C:\Program Files\LLVM\bin\clang-cl.exe"
+python -m pip install --no-binary litellm litellm==1.105.3
+```
+
 ## Commit and Branch Conventions
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Internal contributors name branches with the `litellm_` prefix and no `/`, and fork branches can use any name. Run `make install-hooks` once per clone to enable the local hook that enforces the commit convention. See the [contributor docs](https://docs.litellm.ai/docs/extras/contributing_code#commit-and-branch-conventions) for details
