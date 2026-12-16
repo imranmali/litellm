@@ -36,6 +36,32 @@ const createLogEntry = (overrides: Partial<LogEntry> = {}): LogEntry =>
   }) as LogEntry;
 
 describe("LogDetailContent", () => {
+  it("renders native Responses WebSocket output with input the log already stores", () => {
+    render(
+      <LogDetailContent
+        logEntry={createLogEntry({
+          call_type: "_aresponses_websocket",
+          proxy_server_request: JSON.stringify({ model: "test-model" }),
+          messages: JSON.stringify([{ role: "user", content: "Recorded WebSocket input" }]),
+          response: JSON.stringify({
+            results: [
+              {
+                type: "response.completed",
+                response: {
+                  id: "native-response",
+                  output: [{ type: "message", content: [{ type: "output_text", text: "Recorded WebSocket output" }] }],
+                },
+              },
+            ],
+          }),
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Recorded WebSocket input")).toBeInTheDocument();
+    expect(screen.getByText("Recorded WebSocket output")).toBeInTheDocument();
+  });
+
   it("should render the component successfully", () => {
     render(<LogDetailContent logEntry={createLogEntry()} />);
 

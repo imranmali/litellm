@@ -669,6 +669,7 @@ function RequestResponseSection({
     return JSON.stringify(data, null, 2);
   };
 
+  const responsesWebSocket = logEntry.call_type === "_aresponses_websocket";
   const totalSpend = logEntry.spend ?? 0;
   const promptTokens = logEntry.prompt_tokens || 0;
   const completionTokens = logEntry.completion_tokens || 0;
@@ -702,8 +703,11 @@ function RequestResponseSection({
             <div>
               <TabsContent value="pretty">
                 <PrettyMessagesView
+                  key={responsesWebSocket ? logEntry.request_id : undefined}
+                  responsesWebSocket={responsesWebSocket}
+                  recordedMessages={responsesWebSocket ? formatData(logEntry.messages) : undefined}
                   request={getRawRequest()}
-                  response={getFormattedResponse()}
+                  response={responsesWebSocket && hasResponse ? formatData(logEntry.response) : getFormattedResponse()}
                   metrics={{
                     prompt_tokens: promptTokens,
                     completion_tokens: completionTokens,

@@ -15631,6 +15631,14 @@
       }
     },
     "detail": {
+      "responsesWebSocket": {
+        "turn": "Turn {{number}} ({{status}})",
+        "completed": "Completed",
+        "incomplete": "Incomplete",
+        "failed": "Failed",
+        "previous": "Previous turns",
+        "next": "Next turns"
+      },
       "prettyMessages": {
         "imagePlaceholder": "[Image]",
         "filePlaceholder": "[File]",

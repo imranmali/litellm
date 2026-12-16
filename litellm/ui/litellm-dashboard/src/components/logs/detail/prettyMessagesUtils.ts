@@ -204,3 +204,36 @@ const parseToolArguments = (args: unknown): Record<string, unknown> => {
   }
   return isRecord(args) ? args : {};
 };
+
+const RESPONSES_WEBSOCKET_STATUSES = {
+  "response.completed": "completed",
+  "response.incomplete": "incomplete",
+  "response.failed": "failed",
+  error: "failed",
+} as const;
+
+export const parseResponsesWebSocketTurns = (payload: unknown) => {
+  const events = isRecord(payload) ? payload.results : payload;
+  if (!Array.isArray(events)) return [];
+  const seenIds = new Set<string>();
+  return events.flatMap((event: unknown) => {
+    if (!isRecord(event)) return [];
+    const { type, response } = event;
+    const isResponseTerminal =
+      type === "response.completed" || type === "response.incomplete" || type === "response.failed";
+    if (!isResponseTerminal && type !== "error") return [];
+
+    const id = isRecord(response) ? asString(response.id) : "";
+    if (id && seenIds.has(id)) return [];
+    if (id) seenIds.add(id);
+
+    const error = isRecord(response) ? response.error : event.error ?? event;
+    return [
+      {
+        status: RESPONSES_WEBSOCKET_STATUSES[type],
+        message: parseResponseMessage(classifyResponse(response)),
+        error: isRecord(error) ? asString(error.message) : "",
+      },
+    ];
+  });
+};

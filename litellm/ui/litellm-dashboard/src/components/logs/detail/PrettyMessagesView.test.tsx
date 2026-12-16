@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import { PrettyMessagesView } from "./PrettyMessagesView";
 
@@ -237,5 +237,65 @@ describe("PrettyMessagesView", () => {
     render(<PrettyMessagesView request={request} response={response} />);
     expect(screen.getByText("Test")).toBeInTheDocument();
     expect(screen.getByText("Reply")).toBeInTheDocument();
+  });
+});
+
+describe("native Responses WebSocket output", () => {
+  const assistantMessage = (text: string) => ({
+    type: "message",
+    content: [{ type: "output_text", text }],
+  });
+
+  it("shows a bounded page of turns and advances on demand", () => {
+    const response = Array.from({ length: 26 }, (_, index) => ({
+      type: "response.completed",
+      response: { id: String(index), output: [assistantMessage(`Response number ${index + 1}`)] },
+    }));
+    render(<PrettyMessagesView request={{}} response={response} responsesWebSocket />);
+    expect(screen.getByText("Response number 1")).toBeInTheDocument();
+    expect(screen.queryByText("Response number 26")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next turns" }));
+
+    expect(screen.getByText("Response number 26")).toBeInTheDocument();
+    expect(screen.queryByText("Response number 1")).not.toBeInTheDocument();
+  });
+
+  it.each([false, true])("shows the recorded turns and tool calls (wrapped=%s)", (wrapped) => {
+    const first = {
+      type: "response.completed",
+      response: { id: "first", output: [assistantMessage("First completed turn")] },
+    };
+    const events = [
+      { type: "response.output_text.delta", delta: "Partial text is not a turn" },
+      first,
+      first,
+      {
+        type: "response.incomplete",
+        response: {
+          id: "second",
+          output: [
+            assistantMessage("Second partial turn"),
+            { type: "function_call", call_id: "lookup-1", name: "lookup_weather", arguments: '{"city":"Berlin"}' },
+          ],
+        },
+      },
+      { type: "error", error: { message: "Upstream rejected the request" } },
+    ];
+
+    render(
+      <PrettyMessagesView
+        request={{ input: "Recorded question" }}
+        response={wrapped ? { results: events, usage: {} } : events}
+        responsesWebSocket
+      />,
+    );
+
+    expect(screen.getByText("Recorded question")).toBeInTheDocument();
+    expect(screen.getByText("First completed turn")).toBeInTheDocument();
+    expect(screen.getByText("Second partial turn")).toBeInTheDocument();
+    expect(screen.getByText("lookup_weather")).toBeInTheDocument();
+    expect(screen.getByText("Upstream rejected the request")).toBeInTheDocument();
+    expect(screen.queryByText("Partial text is not a turn")).not.toBeInTheDocument();
   });
 });
