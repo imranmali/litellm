@@ -87,6 +87,7 @@ from litellm.proxy.spend_tracking.spend_tracking_utils import (
     _snapshotless_cost_breakdown,
     _string_or_empty,
     _without_tokens,
+    deployment_spend_provider,
     get_spend_logs_id,
     redact_logged_api_key,
     requester_ip_address_logging_disabled,
@@ -905,6 +906,11 @@ def logging_payload(
         if uses_catalog_attribution
         else ""
     )
+    stored_model_id: Final = _model_id or (
+        _nested_payload_text(standard_logging_payload, "hidden_params", "model_id")
+        if uses_catalog_attribution
+        else ""
+    )
     route_call_type: Final = _adapter_route_call_type(
         call_type if isinstance(call_type, str) else None,
         cast("Mapping[str, object]", metadata),  # cast-ok: request metadata is an untyped dict here
@@ -1107,17 +1113,12 @@ def logging_payload(
             end_user=end_user_id or "",
             api_base=_api_base,
             model_group=stored_model_group,
-            model_id=_model_id
-            or (
-                _nested_payload_text(standard_logging_payload, "hidden_params", "model_id")
-                if uses_catalog_attribution
-                else ""
-            ),
+            model_id=stored_model_id,
             mcp_namespaced_tool_name=mcp_namespaced_tool_name,
             agent_id=agent_id,
             billing_agent_id=clean_metadata.get("billing_agent_id"),
             requester_ip_address=clean_metadata.get("requester_ip_address", None),
-            custom_llm_provider=custom_llm_provider or "",
+            custom_llm_provider=deployment_spend_provider(stored_model_id, llm_router) or custom_llm_provider or "",
             messages="{}"
             if no_log
             else _get_messages_for_spend_logs_payload(

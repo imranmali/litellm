@@ -324,6 +324,7 @@ def spend_log_row_input(
         _model_group_provider,  # pyright: ignore[reportPrivateUsage]  # router registry lookups stay with the router
         _snapshotless_cost_breakdown,  # pyright: ignore[reportPrivateUsage]  # validated against the CostBreakdown type
         _string_or_empty,  # pyright: ignore[reportPrivateUsage]  # the router lookup key is read the logging payload's way
+        deployment_spend_provider,
         get_spend_logs_id,
         should_store_prompts_and_responses_in_spend_logs,
     )
@@ -351,6 +352,14 @@ def spend_log_row_input(
 
     model_group: Final = _string_or_empty(metadata.get("model_group")) or (
         _string_or_empty(payload.get("model_group")) if payload is not None else ""
+    )
+    model_info: Final = _str_mapping(metadata.get("model_info")) or {}
+    model_id: Final = _string_or_empty(model_info.get("id")) or (
+        _string_or_empty(payload.get("model_id")) if payload is not None else ""
+    ) or (
+        _string_or_empty(hidden_params.get("model_id"))
+        if hidden_params is not None and metadata.get("status") != "failure"
+        else ""
     )
     logged_provider: Final = kwargs.get("custom_llm_provider") or (
         _string_or_empty(payload.get("custom_llm_provider")) if payload is not None else ""
@@ -426,6 +435,7 @@ def spend_log_row_input(
         },
         "cache_key": _bounded(cache_key),
         "model_group_provider": None if logged_provider else _model_group_provider(model_group, llm_router),
+        "spend_provider": deployment_spend_provider(model_id, llm_router),
         "is_configured_model_group": _is_configured_model_group(model_group, llm_router)
         if metadata.get("status") == "failure"
         else False,

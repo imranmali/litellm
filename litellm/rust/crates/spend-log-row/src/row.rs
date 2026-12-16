@@ -771,7 +771,11 @@ pub(crate) fn build(
         agent_id,
         billing_agent_id,
         requester_ip_address,
-        custom_llm_provider: custom_llm_provider.unwrap_or_default(),
+        custom_llm_provider: input
+            .spend_provider
+            .clone()
+            .or(custom_llm_provider)
+            .unwrap_or_default(),
         messages: builder.messages_json(input)?,
         response: builder.response_json(input)?,
         proxy_server_request: builder.proxy_server_request_json(input, stored_request)?,
@@ -857,6 +861,35 @@ mod tests {
             RowConfig::default(),
             Arc::new(TokenRedactor::new(16, Vec::new())),
         )
+    }
+
+    #[rstest]
+    #[case::configured(r#""billing-vendor""#, "billing-vendor")]
+    #[case::unset("null", "openai")]
+    fn spend_provider_changes_only_the_recorded_provider(
+        row_builder: SpendLogRowBuilder,
+        #[case] label: &str,
+        #[case] expected: &str,
+    ) {
+        let input = format!(
+            r#"{{"now": 1, "fallback_session_id": "session", "spend_provider": {label},
+            "start_time": {{"utc": "2026-01-01T00:00:00+00:00", "raw": "2026-01-01T00:00:00+00:00"}},
+            "end_time": {{"utc": "2026-01-01T00:00:01+00:00", "raw": "2026-01-01T00:00:01+00:00"}},
+            "kwargs": {{"model": "gpt-4o-mini", "custom_llm_provider": "openai", "response_cost": 0.125}},
+            "standard_logging_object": {{"model": "openai/gpt-4o-mini", "model_id": "deployment-a"}}}}"#
+        );
+        let row = row_builder
+            .build_row(&RowInput::from_json(&input).expect("row input"))
+            .expect("row");
+        assert_eq!(
+            (
+                row.custom_llm_provider.as_str(),
+                row.model.as_str(),
+                row.model_id.as_str(),
+                row.spend
+            ),
+            (expected, "openai/gpt-4o-mini", "deployment-a", Some(0.125))
+        );
     }
 
     fn native_row(

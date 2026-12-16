@@ -577,6 +577,13 @@ def deployment_params_provider(litellm_params: LiteLLM_Params) -> str | None:
     return provider or None
 
 
+def deployment_spend_provider(model_id: object, llm_router: "Router | None") -> str | None:
+    if llm_router is None or not isinstance(model_id, str) or not model_id:
+        return None
+    deployment: Final = llm_router.registry().deployment(model_id)
+    return deployment.model_info.spend_provider if deployment is not None else None
+
+
 def _model_group_provider(  # pyright: ignore[reportUnusedFunction]  # shared with legacy_spend_log_rows and rust_spend_log_rows
     model_group: str, llm_router: "Router | None"
 ) -> str | None:

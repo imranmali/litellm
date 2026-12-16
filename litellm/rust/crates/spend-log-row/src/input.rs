@@ -363,6 +363,7 @@ pub struct RowInput {
     pub(crate) cache_key: String,
     /// The provider the router registers for the model group, looked up in Python.
     pub(crate) model_group_provider: Option<String>,
+    pub(crate) spend_provider: Option<String>,
     /// Whether the router knows the model group, looked up in Python for failed requests.
     pub(crate) is_configured_model_group: bool,
     /// The generateContent call type a chat completion served on a Google adapter route stands
@@ -428,6 +429,7 @@ impl RowInput {
             },
             cache_key: text_field(value, "cache_key").unwrap_or_default(),
             model_group_provider: text_field(value, "model_group_provider"),
+            spend_provider: text_field(value, "spend_provider"),
             is_configured_model_group: flag(value, "is_configured_model_group"),
             route_call_type: match get_or_none(value, "route_call_type") {
                 Value::Str(call_type) => Some(call_type.clone()),

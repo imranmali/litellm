@@ -171,6 +171,7 @@ struct Row<'a> {
     litellm_params: LitellmParams<'a>,
     kwargs: Kwargs<'a>,
     cache_key: &'a str,
+    spend_provider: Option<&'a str>,
 }
 
 /// What a served call tells its spend log input.
@@ -248,6 +249,18 @@ pub(super) fn success(served: &Served<'_>) -> Option<serde_json::Value> {
             litellm_trace_id: served.trace_id,
         },
         cache_key: served.cache_key.unwrap_or(CACHE_OFF),
+        spend_provider: deployment
+            .model_info
+            .raw
+            .get("spend_provider")
+            .and_then(serde_json::Value::as_str)
+            .filter(|label| {
+                !label.is_empty()
+                    && label.len() <= 64
+                    && label.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                    })
+            }),
     };
     let input = SpendLogInput::Success {
         identity: Identity {
@@ -527,6 +540,24 @@ mod tests {
     ) {
         let row = row(&sent_by(user_agent, &key(), &call(None), false));
         assert_eq!(row.request_tags, logged);
+    }
+
+    #[test]
+    fn spend_provider_label_keeps_the_served_model_and_deployment_id() {
+        let mut served_call = call(None);
+        Arc::make_mut(&mut served_call.deployment)
+            .model_info
+            .raw
+            .insert("spend_provider".to_owned(), json!("billing-vendor"));
+        let row = row(&input(&key(), &served_call, false));
+        assert_eq!(
+            (
+                row.custom_llm_provider.as_str(),
+                row.model.as_str(),
+                row.model_id.as_str()
+            ),
+            ("billing-vendor", "anthropic/claude-haiku-5-5", "claude-a")
+        );
     }
 
     #[rstest]

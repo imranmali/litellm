@@ -320,6 +320,14 @@ class ModelInfo(MirroredPricingParams):
     created_by: str | None = None
 
     base_model: str | None = None  # specify if the base model is azure/gpt-3.5-turbo etc for accurate cost tracking
+    spend_provider: Annotated[
+        str,
+        Field(
+            pattern=r"^[a-zA-Z0-9._-]+$",
+            max_length=64,
+            description="Provider label for new spend records. Request routing and pricing keep the actual provider.",
+        ),
+    ] | None = None
     pricing_provider: str | None = None  # provider whose cost-map rows price this deployment, else custom_llm_provider
     tier: Literal["free", "paid"] | None = None
 

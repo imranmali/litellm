@@ -1458,41 +1458,42 @@ async def get_global_spend_provider(
             sql_query = """
             SELECT
             model_id,
+            custom_llm_provider,
             SUM(spend) AS spend
             FROM "LiteLLM_SpendLogs"
             WHERE "startTime" >= ($1::timestamptz AT TIME ZONE 'UTC')
               AND "startTime" <  (($2::timestamptz + INTERVAL '1 day') AT TIME ZONE 'UTC')
             AND length(model_id) > 0
             AND "user" = $3
-            GROUP BY model_id
+            GROUP BY model_id, custom_llm_provider
             """
             db_response = await _query_raw_or_none(prisma_client, sql_query, start_date_obj, end_date_obj, user_id)
         else:
             sql_query = """
             SELECT
             model_id,
+            custom_llm_provider,
             SUM(spend) AS spend
             FROM "LiteLLM_SpendLogs"
             WHERE "startTime" >= ($1::timestamptz AT TIME ZONE 'UTC')
               AND "startTime" <  (($2::timestamptz + INTERVAL '1 day') AT TIME ZONE 'UTC')
               AND length(model_id) > 0
-            GROUP BY model_id
+            GROUP BY model_id, custom_llm_provider
             """
             db_response = await _query_raw_or_none(prisma_client, sql_query, start_date_obj, end_date_obj)
 
         if db_response is None:
             return []
 
-        ###################################
-        # Convert model_id -> to Provider #
-        ###################################
-
-        # we use the in memory router for this
+        # Legacy rows without a provider still use the deployment registry.
         ui_response: Final = []
         provider_spend_mapping: Final[defaultdict] = defaultdict(int)
         for row in db_response:
+            stored_provider: Final = row.get("custom_llm_provider")
+            if isinstance(stored_provider, str) and stored_provider:
+                provider_spend_mapping[stored_provider] += row["spend"]
+                continue
             _model_id = row["model_id"]
-            _provider = "Unknown"
             if llm_router is not None and isinstance(_model_id, str):
                 _deployment = llm_router.registry().deployment(_model_id)
                 if _deployment is not None:
